@@ -1,5 +1,5 @@
 {
-  "_comment": "8GB 内存 + 无独显(核显)轻薄本目标: 稳定 50 帧, 全系统占用 <= 6GB。输出 1280x720 + renderScale 0.75 => 内部只有 960x540; 所有特效/阴影/SSR/云归零; 关抗锯齿; 锁 60 帧省电; 关闭帧生成与 DLSS 锐化(核显上 DLSS 不可用)",
+  "_comment": "8GB 内存 + 无独显(核显)轻薄本目标: 稳定 50 帧, 全系统占用 <= 6GB。输出 1280x720 + renderScale 0.75 => 内部 960x540; 12 项画质全 0(含抗锯齿); 关角色布料物理/FSR3/DLSS锐化/光追; 锁 60 帧省电。",
   "preset": -1,
   "quality": {
     "m_modelQualityLevel": 0,
@@ -27,7 +27,21 @@
     "enableDlssG": false,
     "enableDlssNR": false,
     "motionBlurEnabled": false,
-    "raytracingEnabled": false
+    "raytracingEnabled": false,
+    "characterAdditionalPhysics1": false,
+    "characterAdditionalPhysics2": false,
+    "lxFsr3Mode": 0,
+    "lxFsr2Mode": 0,
+    "nisQuality": 0,
+    "enableFMLD": false,
+    "enableDlssRR": false,
+    "antiLag2Enabled": false,
+    "xellMode": 0,
+    "vrsMode": 0,
+    "raytracingAO": false,
+    "raytracingGI": false,
+    "raytracingReflection": false,
+    "raytracingShadow": false
   },
   "dxvk": {
     "dxvk.maxFrameRate": 60,

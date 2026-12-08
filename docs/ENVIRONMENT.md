@@ -1,11 +1,14 @@
 # 环境说明
 
-## 主力 AI
+## 产出方与工具
 
-- **Codex**(craft-anything 后端, `agent_cli`, model=codex) —— 负责深度分析与报告生成
-- **MCode / MiniMax(本仓库由 Mavis 代理在 MiniMax Code 桌面端协作产出)** —— 负责排查、脚本实现与实测
-- 两者配合方式: Codex 提供 `craft-anything-cli triage/report/chat` 能力,
-  Mavis 负责本机实测(帧率、内存、GC 停顿、供电)、脚本落地与提交
+- **本仓库的作者**: MCode 桌面端里的 Mavis(MiniMax)代理 —— 负责排查、脚本实现、本机实测与提交。
+- **craft-anything / fast-anything**: 只是**工具**, 本身不绑定任何 AI。
+  craft-anything-cli 可以挂任意已配置的 AI 后端(本机检测到 Codex),
+  用来做 triage / report / chat 之类的深度分析; 用哪个后端取决于当时配置了什么。
+  fast-anything 同理, 它是"把热点函数改写成 Rust"的工具, 对闭源游戏不适用。
+- **给使用者的 AI**: 本仓库是写给 AI 代理读的, 人类请把仓库链接交给自己的 AI, 由它照着 AGENTS.md 执行。
+  也就是说, **最终动手的是你自己的 AI**, 本仓库只提供方法、预设与验证脚本。
 
 ## 本机(采集实测数据的机器)
 

@@ -130,3 +130,22 @@ flatpak 里 MangoHud 的库不可见(flatpak 不允许绑定 /usr 下路径), �
 - `docs/FINDINGS.md` —— 全部实测数据、设置存储结构、10 条踩坑
 - `docs/ENVIRONMENT.md` —— 本机/测试环境/主力AI
 - `docs/IN-GAME-MAPPING.md` —— 游戏内菜单逐项对照
+## 9. 额外可脚本关闭的"纯开销"项
+
+`l22SystemQualitySetting` 里还有一批**没有画质损失、只是纯开销**的开关, 三个预设都已关闭:
+
+```
+characterAdditionalPhysics1/2 = False   # 角色布料/挂件物理 -> 直接砍掉"别人衣服"的 CPU 开销
+lxFsr3Mode = 0, lxFsr2Mode = 0          # FSR3/FSR2(核显上极贵)
+enableDlssNR = False(ultra-low)          # DLSS 锐化
+enableDlssRR = False                     # DLSS 光追重建
+enableFMLD = False
+antiLag2Enabled = False                 # Anti-Lag 2 会加延迟
+xellMode = 0, nisQuality = 0
+raytracing* = False, motionBlurEnabled = False
+```
+
+代理在追求"极限削弱"时, 先确认这批项已经是 False/0, 再去动 12 项画质档。
+
+游戏配置一共 **72 个字段**(12 个画质档 + 60 个系统设置), 完整清单见
+`docs/IN-GAME-MAPPING.md`。

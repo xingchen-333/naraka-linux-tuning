@@ -52,3 +52,26 @@ grep -o '{"preset".*}' "<prefix>/pfx/drive_c/users/steamuser/AppData/LocalLow/24
 ```
 
 代理在改完配置后**必须**跑这条命令核对, 与预设不符时以日志为准。
+
+---
+
+## 可脚本关闭的"纯开销"项(游戏内不一定有单独菜单)
+
+这几项在 `l22SystemQualitySetting` 里, 关闭它们没有任何画质损失, 只是关掉纯开销:
+
+| 字段 | 作用 | 关闭效果 |
+|---|---|---|
+| `characterAdditionalPhysics1/2` | **角色附加物理(布料/挂件模拟)** | 别人衣服的布料不再逐帧模拟 → CPU 明显下降 |
+| `lxFsr3Mode` / `lxFsr2Mode` | FSR3 / FSR2 放大器 | 核显上 FSR3 极贵, 关掉(用 DLSS 或原生) |
+| `enableDlssNR` | DLSS 锐化(神经渲染) | 核显无 DLSS, 直接关 |
+| `enableDlssRR` | DLSS 光追重建 | 关 |
+| `enableFMLD` | FidelityFX 相关后处理 | 关 |
+| `antiLag2Enabled` | NVIDIA Anti-Lag 2 | 关(它本身会加延迟) |
+| `xellMode` | AMD FidelityFX 低延迟 | 关 |
+| `raytracingEnabled/AO/GI/Reflection/Shadow` | 光追各开关 | 全关 |
+| `motionBlurEnabled` | 运动模糊 | 关 |
+| `nisQuality` | NVIDIA Image Scaling | 关 |
+| `vrsMode` | NVIDIA VRS | 保持 0 |
+
+> **"场景建模"** 在游戏里对应 `m_modelQualityLevel`(模型)与 `m_tessellationQualityLevel`(细分),
+> ultra-low 档都是 0。场景里植被/摆件的密度如果游戏内有独立开关, 属于加密 PlayerPrefs 里的部分, 需手动关。

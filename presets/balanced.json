@@ -27,7 +27,21 @@
     "motionBlurEnabled": false,
     "raytracingEnabled": false,
     "resolutionWidth": 1920,
-    "resolutionHeight": 1080
+    "resolutionHeight": 1080,
+    "characterAdditionalPhysics1": false,
+    "characterAdditionalPhysics2": false,
+    "lxFsr3Mode": 0,
+    "lxFsr2Mode": 0,
+    "nisQuality": 0,
+    "enableFMLD": false,
+    "enableDlssRR": false,
+    "antiLag2Enabled": false,
+    "xellMode": 0,
+    "vrsMode": 0,
+    "raytracingAO": false,
+    "raytracingGI": false,
+    "raytracingReflection": false,
+    "raytracingShadow": false
   },
   "dxvk": {
     "dxvk.hideIntegratedGraphics": 1,
