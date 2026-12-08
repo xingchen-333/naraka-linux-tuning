@@ -4,11 +4,11 @@
     "m_modelQualityLevel": 1,
     "m_tessellationQualityLevel": 1,
     "m_visualEffectsQualityLevel": 0,
-    "m_textureQualityLevel": 1,
+    "m_textureQualityLevel": 0,
     "m_shadowQualityLevel": 1,
     "m_volumetricLightLevel": 0,
-    "m_cloudQualityLevel": 1,
-    "m_aoLevel": 1,
+    "m_cloudQualityLevel": 0,
+    "m_aoLevel": 0,
     "m_SSRLevel": 1,
     "m_AALevel": 1,
     "m_PostProcessingLevel": 1,
@@ -46,5 +46,5 @@
     "dxvk.hideIntegratedGraphics": 1,
     "dxvk.numCompilerThreads": 4
   },
-  "_comment": "8GB 内存 + 独显。目标稳定 120+ FPS: 1080p 输出 / 内部 1280x720 (renderScale 0.6667), 模型/纹理/阴影/SSR 降到 1 档, 特效/体积光/光照 0 档, 不限帧, 关纯开销项。"
+  "_comment": "8GB 内存 + 独显。目标稳定 120+ FPS: 1080p 输出 / 内部 1280x720 (renderScale 0.6667); 纹理/环境光遮蔽/云降 0 档(8GB 机器的常驻大头), 模型/阴影/SSR 保持 1 档; 特效/体积光/光照 0 档; 不限帧(延迟优先); 关纯开销项。"
 }
