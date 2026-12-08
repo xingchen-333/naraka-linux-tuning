@@ -265,6 +265,17 @@ else
   echo "          代价: 单核性能约 -14%"
 fi
 
+say "内存削减 (可选)"
+# 实测结论(见 docs/FINDINGS.md 13.11):
+#   - 降分辨率 只省 17~27 MB(渲染目标总共 38 MB), 相对 8.8GB 是 0.3% -> 无效
+#   - 删非中文语音 游戏根本不读(atime 停在安装时) -> 只省磁盘, 不省内存
+#   - 画质 12 项 已全 0
+#   真正有效: 桌面端减负(最多 2.3 GB) / 关游戏音频(~3 GB, 无声)
+echo "  查看内存现状与可用杠杆: scripts/mem-slim.sh report"
+echo "  桌面端减负(会关掉 MCode 自己): scripts/mem-slim.sh desktop"
+echo "  关游戏音频(省 3GB, 但无声): scripts/mem-slim.sh audio-off"
+echo "  降 renderScale(省显存与帧率): scripts/mem-slim.sh scale 0.6"
+
 say "验证"
 GPID="$(pgrep -f '[N]arakaBladepoint' | head -1)"
 if [ -n "$GPID" ]; then
