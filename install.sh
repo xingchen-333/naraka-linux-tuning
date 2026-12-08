@@ -196,3 +196,7 @@ echo "  4) [必须手做] 游戏内关闭'其他玩家服装/武器特效': 该�
 echo "     路径: 图像设置 -> 特效/其它 -> 关闭他人服装与武器特效(不同版本文案略有差异)。"
 echo
 ok "完成。重启 Steam 客户端后全部生效。诊断报告: scripts/diagnose.sh"
+echo ""
+echo "  [给 AI 代理] 完整流程见 AGENTS.md; 完成后必须核对游戏日志里的生效值:"
+echo "     grep -o '{"preset".*}' "<prefix>/pfx/drive_c/users/steamuser/AppData/LocalLow/24Entertainment/Naraka/Player.log" | tail -1"
+echo "  [给人类用户] 请不要手动修改游戏内画质: 游戏退出会把菜单设置写回配置文件, 覆盖预设, 混合状态反而更慢。"
