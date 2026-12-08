@@ -42,16 +42,26 @@ HAS_DGPU=0
 if command -v nvidia-smi >/dev/null 2>&1 && [ -e /dev/nvidiactl ]; then HAS_DGPU=1; fi
 if [ "$HAS_DGPU" = "0" ] && lspci 2>/dev/null | grep -qiE "VGA.*(AMD|Radeon).*(Display|3D)"; then HAS_DGPU=1; fi
 
+# 内存紧张检测: 物理内存 <= 16GB 时, 30 人混战的工作集会超出物理内存,
+# 导致每秒一次的换页卡顿 -> 默认用 tight 档(压画质换内存)。
+# 设 NARAKA_PRESET_FIXED=1 可强制用默认档。
+MEM_TIGHT=0
+if [ "$RAM_GB" -le 16 ]; then MEM_TIGHT=1; fi
+
 if [ -z "$PRESET" ]; then
   if [ "$HAS_DGPU" = "1" ]; then
-    if [ "$RAM_GB" -ge 15 ]; then PRESET="dgpu-16g"; else PRESET="dgpu-8g"; fi
+    if [ "$RAM_GB" -ge 15 ]; then
+      if [ "$MEM_TIGHT" = "1" ]; then PRESET="dgpu-16g-tight"; else PRESET="dgpu-16g"; fi
+    else
+      PRESET="dgpu-8g"
+    fi
   else
     PRESET="igpu-8g"
   fi
 fi
 PRESET_FILE="$HERE/presets/$PRESET.json"
 if [ ! -f "$PRESET_FILE" ]; then
-  bad "预设不存在: $PRESET (可选: dgpu-16g / dgpu-8g / igpu-8g)"
+  bad "预设不存在: $PRESET (可选: dgpu-16g / dgpu-16g-tight / dgpu-8g / igpu-8g)"
   exit 1
 fi
 
@@ -114,6 +124,11 @@ if [ "$HAS_DGPU" = "1" ]; then DGPU_DESC="有"; else DGPU_DESC="无(纯核显)";
 ok "独显: $DGPU_DESC"
 ok "预设: $PRESET"
 ok "游戏目录: $GAME_DIR"
+if [ "$MEM_TIGHT" = "1" ]; then
+  warn "内存 ${RAM_GB}GB 偏紧: 已选 $PRESET(压画质换内存)。"
+  warn "30 人混战时工作集会超出物理内存, 换页会导致每秒一次卡顿。"
+  echo "     若内存确实充足, 可用: ./install.sh --preset dgpu-16g"
+fi
 
 say "备份"
 mkdir -p "$BACKUP_DIR"

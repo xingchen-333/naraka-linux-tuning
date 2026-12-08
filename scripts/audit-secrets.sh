@@ -36,6 +36,13 @@ fi
 check "绝对家目录"      '/home/[a-z]'
 check "邮箱"            '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
 echo "== git 历史 =="
-H=$(git log -p --all -- . ':(exclude)scripts/audit-secrets.sh' 2>/dev/null | grep -c -E 'ghp_|gho_|password|api[_-]?key|BEGIN .*PRIVATE KEY' || true)
+# 提交历史同样要过滤"协议名/占位符"这类无害写法(x-api-key 等), 否则会误报。
+# 判定标准: 行内是**带值的真实凭据**(password=xxx / api_key=xxx / ghp_xxx),
+# 而不是协议头名(x-api-key)、字段名(.get("access_token"))或占位符(<KEY>)。
+# 注意: password= / api_key= 后面跟**值**的形态本身就是真凭据, 绝不能过滤。
+H=$(git log -p --all -- . ':(exclude)scripts/audit-secrets.sh' 2>/dev/null \
+  | grep -E 'ghp_|gho_|password|api[_-]?key|BEGIN .*PRIVATE KEY' \
+  | grep -v -iE 'x-api-key|api-key|api[_-]?key"\)|api[_-]?key:[[:space:]]*<|api[_-]?key:[[:space:]]*\$|api[_-]?key_env|password"\)|password:[[:space:]]*<|password:[[:space:]]*\$|<KEY>|<key>|<TOKEN>|真实凭据\(' \
+  | grep -c . || true)
 if [ "${H:-0}" -eq 0 ]; then printf '  \033[32m[OK]\033[0m 提交历史: 无敏感串\n'; else printf '  \033[31m[X]\033[0m 提交历史: 命中 %s\n' "$H"; FAIL=1; fi
 if [ "$FAIL" -eq 0 ]; then echo "== 结论: 干净, 可以推送 =="; else echo "== 结论: 存在隐私风险, 请先清理 =="; exit 1; fi

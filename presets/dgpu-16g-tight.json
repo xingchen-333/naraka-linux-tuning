@@ -1,0 +1,50 @@
+{
+  "preset": -1,
+  "quality": {
+    "m_modelQualityLevel": 0,
+    "m_tessellationQualityLevel": 0,
+    "m_visualEffectsQualityLevel": 0,
+    "m_textureQualityLevel": 0,
+    "m_shadowQualityLevel": 0,
+    "m_volumetricLightLevel": 0,
+    "m_cloudQualityLevel": 0,
+    "m_aoLevel": 0,
+    "m_SSRLevel": 0,
+    "m_AALevel": 0,
+    "m_PostProcessingLevel": 0,
+    "m_LightingQualityLevel": 0
+  },
+  "system": {
+    "renderScale": 0.75,
+    "upSamplingType": 0,
+    "aaMode": 0,
+    "resolutionWidth": 1920,
+    "resolutionHeight": 1080,
+    "frameRateLimit": -1,
+    "vSyncCount": 0,
+    "reflexMode": 0,
+    "enableDlssG": false,
+    "enableDlssNR": false,
+    "motionBlurEnabled": false,
+    "raytracingEnabled": false,
+    "raytracingAO": false,
+    "raytracingGI": false,
+    "raytracingReflection": false,
+    "raytracingShadow": false,
+    "characterAdditionalPhysics1": false,
+    "characterAdditionalPhysics2": false,
+    "lxFsr3Mode": 0,
+    "lxFsr2Mode": 0,
+    "nisQuality": 0,
+    "enableFMLD": false,
+    "enableDlssRR": false,
+    "antiLag2Enabled": false,
+    "xellMode": 0,
+    "vrsMode": 0
+  },
+  "dxvk": {
+    "dxvk.hideIntegratedGraphics": 1,
+    "dxvk.numCompilerThreads": 4
+  },
+  "_comment": "16GB 内存 + 独显, 内存紧张档(专治 30 人混战每秒卡顿)。与 dgpu-16g 的区别: 12 项画质全 0(纹理/模型/阴影/细分/SSR/AO/云/后处理/AA/特效/体积光/光照), 关闭 DLSS 放大(upSamplingType=0, 不用 NGX 也不占显存), 输出仍 1920x1080。依据: 实测 30 人混战时游戏工作集 10.1GB, 系统 MemAvailable 仅 4.4GB, 缺口靠 zram 补, 每秒换入 0.5-26MB、磁盘读 3-236MB, 主线程等 zstd 解压 -> 每秒一次卡顿。压内存比压画质更能治这个病。详见 docs/FINDINGS.md 第 13 节。"
+}
