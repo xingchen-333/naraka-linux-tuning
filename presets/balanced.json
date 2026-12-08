@@ -25,7 +25,9 @@
     "enableDlssG": false,
     "enableDlssNR": true,
     "motionBlurEnabled": false,
-    "raytracingEnabled": false
+    "raytracingEnabled": false,
+    "resolutionWidth": 1920,
+    "resolutionHeight": 1080
   },
   "dxvk": {
     "dxvk.hideIntegratedGraphics": 1,

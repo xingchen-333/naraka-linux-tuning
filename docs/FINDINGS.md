@@ -119,3 +119,36 @@ CPU 频率在 3499 ↔ 4200 MHz 之间来回跳
 5. **`/sys/module/intel_pstate/parameters/max_perf_pct` 在本机不存在**(intel_pstate active 模式没暴露),
    限频要用 `/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq`。
 6. **游戏自己的 `tempdx12.txt` 是带 MD5 校验的启动器参数标记**, 手改会被当伪造删掉, DX12 切换只能在启动器 UI 里做。
+
+## 9. 游戏设置的存储结构(为什么有些选项外部改不了)
+
+Wine 前缀注册表 `user.reg` 里的 `[Software\24Entertainment\Naraka]`:
+
+| 键 | 内容 | 可否外部改 |
+|---|---|---|
+| `QualitySettingLv_steam_h2827830069` | base64 包着的**加密二进制**(解出来不是明文) | ✗ 反作弊保护 |
+| `QualitySettingVersion_h3060787204` | "20201028" | ✗ |
+| `debugNarakaDlssG_h3843393357` | 0 (DLSS 帧生成关) | ✓ |
+| `debugNarakaXeFG_h2980502334` | 0 (FSR3 帧生成关) | ✓ |
+| `Screenmanager Resolution Width_h182942802` | 0x780 = 1920 | ✓ |
+| `Screenmanager Resolution Height_h2627697771` | 0x438 = 1080 | ✓ |
+| `UnityGraphicsQuality_h1669003810` | 0 (Unity 画质档索引) | ✓ |
+
+**明文可写**的是游戏目录下的:
+- `NarakaBladepoint_Data/QualitySettingsData.txt` —— 12 个画质档 + 一批系统项(分辨率/帧率上限/垂直同步/放大器等),
+  **install.sh 改的就是它**, 并且实测游戏启动后不会像改 `preset=-1` 时那样被重算覆盖。
+- `NarakaBladepoint_Data/StreamingAssets/performance.json` —— 2MB, 3046 条 GPU 评分库,
+  游戏按显卡自动挑预设用(可不动)
+- `NarakaBladepoint_Data/StreamingAssets/IntelCPU.cfg` —— Intel CPU 的 Job Worker 线程数表
+  (`13th Gen Intel i9-13900K, 7` 等)。**本机 i5-13500H 不在表里**, 游戏用默认 3 个 Job Worker。
+- `NarakaBladepoint_Data/tempdx12.txt` —— DX11/DX12 切换标记, 带 MD5 校验(注册表比对),
+  手改会被判为伪造并删除 → **DX12 只能在网易启动器 UI 里切**
+
+## 10. 低内存(8GB)机器的可行性与注意点
+
+- 核显没有独立显存 → 游戏的贴图/模型**全部算系统内存**, 工作集与独显机器同量级(实测 10GB)
+- 因此 8GB 机器能做的只有: 极低画质 + 极低分辨率 + 关他人特效 + 桌面尽量空 + zram swap
+- 实测 16GB 机器上"贴图 1 档 → 0 档"能让工作集从 10.4GB 下降, 早期(80 秒时)从 4.3GB 降到 ~4.2GB,
+  且磁盘读 32.3 → 6.6 MB/s, GC 次数 10 → 1
+- 目标是"稳定 50 帧", 而不是"帧率数字高": 核显上锁 60 帧并把分辨率压到 960×540 内部分辨率是可达的
+- 仍然只能算"建议"的部分: 内存条升级 / 独显直连 / 插电

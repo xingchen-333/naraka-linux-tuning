@@ -146,7 +146,7 @@ fi
 if [ $IS_FLATPAK = 1 ]; then
   say "Steam Flatpak 集成"
   flatpak override --user --talk-name=com.feralinteractive.GameMode \
-                   --env=DXVK_HUD=1 com.valvesoftware.Steam 2>/dev/null && ok "已授权 GameManager 总线 + 开启 DXVK 帧率覆盖层"
+                   --env=DXVK_HUD=1 --env=MALLOC_ARENA_MAX=2 com.valvesoftware.Steam 2>/dev/null && ok "已授权 GameManager 总线 + DXVK 帧率覆盖层 + 限制 malloc arena(省内存)"
   echo "     (改完要重启 Steam 客户端才生效)"
 fi
 systemctl --user enable --now gamemoded 2>/dev/null && ok "gamemoded 已启用(游戏自动获得调度优先级)" \
@@ -192,5 +192,7 @@ echo "     这是'卡顿'的头号原因, 建议 32GB。"
 echo "  2) 独显直连: 内屏挂在核显上时, 每帧都要经 CPU 中转, 延迟多 1~3ms。"
 echo "     ASUS TUF F15 可在 BIOS(Advanced -> ASUS Multiplexer) 或 Armory Crate 切'Ultimate/独显直连'。"
 echo "  3) 插电玩: 电池供电时 NVIDIA 功耗上限会从 80W 掉到 55W, 实测帧率明显下滑。"
+echo "  4) [必须手做] 游戏内关闭'其他玩家服装/武器特效': 该开关存在反作弊加密的 PlayerPrefs 里, 外部改不了。"
+echo "     路径: 图像设置 -> 特效/其它 -> 关闭他人服装与武器特效(不同版本文案略有差异)。"
 echo
 ok "完成。重启 Steam 客户端后全部生效。诊断报告: scripts/diagnose.sh"

@@ -1,5 +1,5 @@
 {
-  "_comment": "8GB 轻薄本 / 集显也能跑的极限档。内部渲染分辨率压到 50%, 所有特效归零, 锁 60 帧降低发热与功耗, 显存/内存占用最小",
+  "_comment": "8GB 内存 + 无独显(核显)轻薄本目标: 稳定 50 帧, 全系统占用 <= 6GB。输出 1280x720 + renderScale 0.75 => 内部只有 960x540; 所有特效/阴影/SSR/云归零; 关抗锯齿; 锁 60 帧省电; 关闭帧生成与 DLSS 锐化(核显上 DLSS 不可用)",
   "preset": -1,
   "quality": {
     "m_modelQualityLevel": 0,
@@ -16,9 +16,11 @@
     "m_LightingQualityLevel": 0
   },
   "system": {
-    "renderScale": 0.5,
+    "renderScale": 0.75,
     "upSamplingType": 1,
     "aaMode": 0,
+    "resolutionWidth": 1280,
+    "resolutionHeight": 720,
     "frameRateLimit": 60,
     "vSyncCount": 0,
     "reflexMode": 0,
