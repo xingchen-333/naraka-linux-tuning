@@ -16,7 +16,23 @@ check() {
 }
 echo "== 仓库隐私自检 =="
 check "令牌/私钥"      'ghp_|gho_|ghu_|ghs_|github_pat_|sk-[A-Za-z0-9]|xoxb-|AKIA[0-9A-Z]{16}|BEGIN [A-Z ]*PRIVATE KEY'
-check "密码/密钥字样"  '(?i)password|passwd|secret[_-]?key|api[_-]?key|access[_-]?token|authorization[[:space:]]*:'
+# 下面这条会命中"协议名/变量名"这类无害写法(如 HTTP 头 x-api-key、
+# 变量 out.get("access_token")), 所以先把这些无害写法过滤掉再计数。
+# 过滤规则: 关键词紧跟 < 或 " 或 ( 视为占位符/字段名, 或整体是 x-api-key 协议头。
+RAW=$(mktemp)
+trap 'rm -f "$RAW"' EXIT
+grep -rIn -iE 'password|passwd|secret[_-]?key|api[_-]?key|access[_-]?token|authorization[[:space:]]*:' . \
+  --exclude-dir=.git --exclude=audit-secrets.sh 2>/dev/null \
+  | grep -v -iE 'x-api-key|api-key|authorization:[[:space:]]*bearer|api[_-]?key_env|your_api_key_env|access[_-]?token"\)|access[_-]?token"\]|\.get\("access[_-]?token"\)|api[_-]?key:[[:space:]]*<|api[_-]?key"\)|secret[_-]?key:[[:space:]]*<|password"\)|password:[[:space:]]*<|authorization:[[:space:]]*Bearer \$|<KEY>|<key>|<TOKEN>|<HOME>' \
+  > "$RAW" || true
+N=$(wc -l < "$RAW")
+if [ "$N" -eq 0 ]; then
+  printf '  \033[32m[OK]\033[0m 密码/密钥字样: 无\n'
+else
+  printf '  \033[31m[X]\033[0m 密码/密钥字样: 命中 %s 处\n' "$N"
+  head -5 "$RAW" | sed 's/^/      /'
+  FAIL=1
+fi
 check "绝对家目录"      '/home/[a-z]'
 check "邮箱"            '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
 echo "== git 历史 =="

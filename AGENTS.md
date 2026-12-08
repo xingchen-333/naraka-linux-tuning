@@ -188,6 +188,26 @@ python3 scripts/hudfps.py sample 12     # 抓 12 张, 拼成一张对照图
 
 ---
 
+## 7b. 二进制取证(可选): Craft Anything + MiniMax
+
+需要回答"某个开关能不能脚本化"这类问题时, 用 Craft Anything 做**带证据链**的分析,
+不要只靠 grep 猜。
+
+    scripts/setup-craft-anything.sh start              # 把 MiniMax 接进去
+    craft-anything-cli --deep triage "<游戏目录>"
+    craft-anything-cli --deep game-unity-code-names-show \\
+      --path "<global-metadata.dat>" --view types
+    craft-anything-cli --project p.cany report --output-format md
+
+**已知结论**(`docs/CA-REPORT.md`, 6 条发现 / 8 条证据):
+两份 IL2CPP 元数据都被加密(熵值 7.997, magic 0x57caecdb / 0x57f6faeb,
+不是 Unity 的 0xfab11baf), 所以**任何"他人特效"键名都读不出来** ->
+那一项只能手点。画质配置 `QualitySettingsData.txt` 是明文 JSON(72 字段), 可脚本化。
+
+接法与坑: `docs/AI-BACKENDS.md`.
+
+---
+
 ## 8. 已知的硬限制(软件改不了, 只能建议)
 
 1. **内存**: 游戏工作集实测 10GB(开局 4.3 -> 20 分钟 10.4), Unity 每次 GC 停顿 0.15~1.5 秒。

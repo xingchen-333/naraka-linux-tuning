@@ -103,6 +103,18 @@ python3 scripts/diagnose.sh          # 体检
 scripts/audit-secrets.sh             # 提交前隐私自检
 ```
 
+### 用 Craft Anything 做二进制取证(可选)
+
+本项目的"他人特效为什么脚本改不了"等结论, 由 Craft Anything 生成**带证据链的报告**
+(每条结论都有 evidence id, 可复核): `docs/CA-REPORT.md`.
+
+Craft Anything 是个**工具**, 不绑定任何 AI。把 MiniMax 接进去:
+
+    scripts/setup-craft-anything.sh start    # 起代理 + 注册后端 + 验证
+    scripts/setup-craft-anything.sh status   # 看状态
+
+细节与其它 AI 的接法见 `docs/AI-BACKENDS.md`.
+
 Windows: 双击 `windows\apply-preset.cmd`, 或
 `powershell -ExecutionPolicy Bypass -File windows\apply-preset.ps1`。
 
@@ -155,6 +167,7 @@ Windows: 双击 `windows\apply-preset.cmd`, 或
 | 文件 | 内容 |
 |---|---|
 | **[docs/REASONING.md](docs/REASONING.md)** | **核心: 诊断思路 / 优化思路 / 踩坑 / 下一步** |
+| **[docs/AI-BACKENDS.md](docs/AI-BACKENDS.md)** | **把 MiniMax(或任意 AI) 接入 Craft Anything 做二进制取证** |
 | **[AGENTS.md](AGENTS.md)** | AI 代理操作手册(主文档) |
 | [docs/FINDINGS.md](docs/FINDINGS.md) | 全部实测数据(按场景分类) |
 | [docs/AI-CHECKLIST.md](docs/AI-CHECKLIST.md) | "看起来生效但实际无效"的坑 + 交付前三件事 |

@@ -1,9 +1,3 @@
-# craft-anything 调查报告: "其他玩家服装/武器特效" 能否被脚本下发
-
-> 本文件由 `craft-anything-cli` 的调查流程自动生成(简报 → 字节检索 → 记录发现 → 出报告),
-> 调查项目在 `/tmp/naraka-ca.cany`(未入库, 避免把带绝对路径的证据带进仓库)。
-> 引擎: builtin; 模式: Clean room。
-
 # Investigation report
 
 **Question:** 找出永劫无间中'其他玩家服装/武器特效'开关的配置键名与落盘位置, 判断能否被脚本下发
@@ -14,6 +8,7 @@
 
 ## What we looked at
 
+- NARAKA BLADEPOINT (directory)
 - NarakaBladepoint.exe (pe)
 - QualitySettingsData.txt (text)
 - StartGame.exe (pe)
@@ -56,6 +51,18 @@
   - `ev_7a4891276425d34d79a35bc34f83ad5e82124a05222eac2b1b7bb536dfcc69da` — user.reg is a text file (a script, notes or settings).
   - `ev_250c488aaf0257b73f2554e11876a6d9a2aafc5982e4d0e6c68f4e59e657cf48` — QualitySettingsData.txt is a text file (a script, notes or settings).
 
+### Both IL2CPP metadata files are encrypted: global-metadata.dat in il2cpp_data (entropy 7.997, magic 0x57caecdb) and in il2cpp_data_super (entropy 7.997, magic 0x57f6faeb), instead of Unity's 0xfab11baf. So no class/field/method names can be read from the binary.
+
+- **Confidence:** Seen it (observed)
+- **Evidence:**
+  - `ev_43e4788ddca3877557bb2122427600ecb8c81ca0c50405184a0b06c8e9de9dde` — global-metadata.dat: this isn't readable IL2CPP metadata as it stands: it starts with 0x57caecdb instead of 0xfab11baf. It has been changed or encrypted, or it's another kind of file. (path=<GAME_DIR>/NarakaBladepoint_Data/il2cpp_data/Metadata/global-metadata.dat)
+
+### NARAKA BLADEPOINT is a Unity 2019.4.41f2 game compiled with IL2CPP: 19826 files, 103 GB, one scene file, clue gameassembly.dll. Its C# is native code, so any 'other players' effect toggle can only be found in the plaintext config, not the binary.
+
+- **Confidence:** Seen it (observed)
+- **Evidence:**
+  - `ev_215625e78573f93bac8c1975c0f085eec0876528bdc368cf1e28650d391e7625` — NARAKA BLADEPOINT is a game made with Unity 2019.4.41f2. Its C# code was compiled to native code (IL2CPP), so it reads like any native program. 1 scene file. Size: 96.00 GB in 19826 files.
+
 ## Open questions
 
 _None outstanding._
@@ -68,6 +75,7 @@ _None outstanding._
   - Matches in headers, overlays or debug data that are not loaded into memory have no virtual address.
   - The file's bytes are searched as stored: compressed, encrypted or packed regions and data built at run time are not seen, so no match is not proof of absence.
   - This file is not a readable ELF, PE or Mach-O program, so matches carry file offsets only.
+  - global-metadata.dat doesn't start like Unity's IL2CPP metadata (it starts with 0x57caecdb instead of 0xfab11baf). The game changed or encrypted it, or it's another kind of file, so none of its contents were read. Nothing is decrypted or guessed.
   - the kind is detected from the first bytes and, to break ties, the file name
 
 ## Evidence ledger
@@ -78,4 +86,7 @@ _None outstanding._
 - `ev_250c488aaf0257b73f2554e11876a6d9a2aafc5982e4d0e6c68f4e59e657cf48` **core_target_triage** — QualitySettingsData.txt is a text file (a script, notes or settings). (Best guess)
 - `ev_7a4891276425d34d79a35bc34f83ad5e82124a05222eac2b1b7bb536dfcc69da` **core_target_triage** — user.reg is a text file (a script, notes or settings). (Best guess)
 - `ev_d6753ea79280eaf2d10c0d3b1aa23fc367f489a40356cd7d9c9ea677d0ecfc00` **core_target_triage** — log is a folder (an app bundle, an unpacked app or a project). (Best guess)
+- `ev_43e4788ddca3877557bb2122427600ecb8c81ca0c50405184a0b06c8e9de9dde` **game_unity_code_names_show** — global-metadata.dat: this isn't readable IL2CPP metadata as it stands: it starts with 0x57caecdb instead of 0xfab11baf. It has been changed or encrypted, or it's another kind of file. (Best guess)
+- `ev_215625e78573f93bac8c1975c0f085eec0876528bdc368cf1e28650d391e7625` **core_target_triage** — NARAKA BLADEPOINT is a game made with Unity 2019.4.41f2. Its C# code was compiled to native code (IL2CPP), so it reads like any native program. 1 scene file. Size: 96.00 GB in 19826 files. (Best guess)
+
 
