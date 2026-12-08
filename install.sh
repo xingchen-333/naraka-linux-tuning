@@ -229,6 +229,27 @@ else
   warn "没有 IntelCPU.cfg (官网版可能没有), 跳过"
 fi
 
+say "zram 压缩算法 (zstd -> lz4)"
+# 永劫这类大内存游戏在 16GB 机器上会把内存吃满, 被换到 zram。
+# zram 默认用 zstd, **解压慢**: 每次换入一页主线程都要等解压 -> "每秒一次卡顿"。
+# lz4 解压快 10-20 倍。代价: 压缩比略差(约 2:1 vs 3:1)。
+# 详见 docs/FINDINGS.md 第 13 节
+if [ -f /sys/block/zram0/comp_algorithm ]; then
+  CUR="$(cat /sys/block/zram0/comp_algorithm | tr ' ' '\n' | grep -E '^\[')"
+  if [ "$CUR" = "[lz4]" ]; then
+    ok "zram 已是 lz4, 跳过"
+  else
+    echo "  需要 root 重建 zram(会清空当前 swap 内容)"
+    if pkexec "$HERE/scripts/fix-zram.sh" lz4 2>/dev/null; then
+      ok "zram 已切换到 lz4"
+    else
+      warn "切换失败, 请手动: sudo $HERE/scripts/fix-zram.sh lz4"
+    fi
+  fi
+else
+  warn "没有 zram0, 跳过(本机用磁盘 swap 的话卡顿会更明显)"
+fi
+
 if [ "${NARAKA_CPU_CAP:-0}" = "1" ]; then
   say "CPU 频率上限 3.6GHz (可选项)"
   echo "  需 root 授权; 装成 systemd 服务, 重启后仍然生效"
