@@ -1,33 +1,36 @@
 {
-  "_comment": "32GB / 高配独显。保留较高画质, 不锁帧换最高帧率, 适合不在乎延迟的场景",
   "preset": -1,
   "quality": {
-    "m_modelQualityLevel": 2,
+    "m_modelQualityLevel": 1,
     "m_tessellationQualityLevel": 1,
-    "m_visualEffectsQualityLevel": 1,
+    "m_visualEffectsQualityLevel": 0,
     "m_textureQualityLevel": 1,
     "m_shadowQualityLevel": 1,
-    "m_volumetricLightLevel": 1,
+    "m_volumetricLightLevel": 0,
     "m_cloudQualityLevel": 1,
     "m_aoLevel": 1,
     "m_SSRLevel": 1,
     "m_AALevel": 1,
     "m_PostProcessingLevel": 1,
-    "m_LightingQualityLevel": 1
+    "m_LightingQualityLevel": 0
   },
   "system": {
-    "renderScale": 0.75,
+    "renderScale": 0.6667,
     "upSamplingType": 1,
     "aaMode": 2,
+    "resolutionWidth": 1920,
+    "resolutionHeight": 1080,
     "frameRateLimit": -1,
     "vSyncCount": 0,
     "reflexMode": 0,
     "enableDlssG": false,
-    "enableDlssNR": true,
+    "enableDlssNR": false,
     "motionBlurEnabled": false,
     "raytracingEnabled": false,
-    "resolutionWidth": 1920,
-    "resolutionHeight": 1080,
+    "raytracingAO": false,
+    "raytracingGI": false,
+    "raytracingReflection": false,
+    "raytracingShadow": false,
     "characterAdditionalPhysics1": false,
     "characterAdditionalPhysics2": false,
     "lxFsr3Mode": 0,
@@ -37,14 +40,11 @@
     "enableDlssRR": false,
     "antiLag2Enabled": false,
     "xellMode": 0,
-    "vrsMode": 0,
-    "raytracingAO": false,
-    "raytracingGI": false,
-    "raytracingReflection": false,
-    "raytracingShadow": false
+    "vrsMode": 0
   },
   "dxvk": {
     "dxvk.hideIntegratedGraphics": 1,
     "dxvk.numCompilerThreads": 4
-  }
+  },
+  "_comment": "8GB 内存 + 独显。目标稳定 120+ FPS: 1080p 输出 / 内部 1280x720 (renderScale 0.6667), 模型/纹理/阴影/SSR 降到 1 档, 特效/体积光/光照 0 档, 不限帧, 关纯开销项。"
 }

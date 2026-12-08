@@ -1,8 +1,8 @@
 # 游戏内菜单 ↔ 配置字段 逐项对照
 
-游戏菜单截图对应的实测值(本机 balanced 档, 1920×1080, DirectX11):
+游戏菜单截图对应的实测值(本机 dgpu-16g 档, 1920×1080, DirectX11):
 
-| 游戏内菜单 | 截图中的值 | 配置字段 | balanced | ultra-low |
+| 游戏内菜单 | 截图中的值 | 配置字段 | dgpu-16g | igpu-8g |
 |---|---|---|---|---|
 | 图形API | DirectX11 | — (DX11 → DXVK) | DirectX11 | DirectX11 |
 | 渲染比例 | 67 | `renderScale` | 0.6667 | 0.75 |
@@ -21,7 +21,7 @@
 
 ## 画质子项(12 项, 脚本可写的那一层)
 
-| 子项 | 字段 | balanced | ultra-low |
+| 子项 | 字段 | dgpu-16g | igpu-8g |
 |---|---|---|---|
 | 模型质量 | `m_modelQualityLevel` | 1 | 0 |
 | 细分 | `m_tessellationQualityLevel` | 1 | 0 |
@@ -74,4 +74,4 @@ grep -o '{"preset".*}' "<prefix>/pfx/drive_c/users/steamuser/AppData/LocalLow/24
 | `vrsMode` | NVIDIA VRS | 保持 0 |
 
 > **"场景建模"** 在游戏里对应 `m_modelQualityLevel`(模型)与 `m_tessellationQualityLevel`(细分),
-> ultra-low 档都是 0。场景里植被/摆件的密度如果游戏内有独立开关, 属于加密 PlayerPrefs 里的部分, 需手动关。
+> igpu-8g 档都是 0。场景里植被/摆件的密度如果游戏内有独立开关, 属于加密 PlayerPrefs 里的部分, 需手动关。

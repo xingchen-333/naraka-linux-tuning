@@ -26,21 +26,30 @@
 | 延迟低 | 不用限速器(限速器每帧多等半帧 ≈ +5ms), 垂直同步关闭 |
 | 低配可玩 | 8GB 核显机器: 系统总占用 ≤ 6GB, 稳定 ~50 帧 |
 
-## 2. 三档预设
+## 2. 目标档位
 
-| 预设 | 目标机器 | 输出 | 内部渲染 | 画质档非 0 项 | 抗锯齿 | 帧率上限 |
+| 预设 | 目标配置 | 目标帧率 | 输出 | 内部渲染 | 画质档非 0 项 | 帧率上限 |
 |---|---|---|---|---|---|---|
-| `ultra-low` | 8GB 内存 / 无独显轻薄本 | 1280×720 | 960×540 | **0** | 关 | 锁 60 |
-| `balanced` | 16GB / 独显(如 RTX 4050 笔记本) | 1920×1080 | 1280×720 | 9 | 开 | 不限 |
-| `quality` | 32GB+ / 高配独显 | 1920×1080 | 1440×810 | 12 | 开 | 不限 |
+| `dgpu-16g` | 16GB 内存 + 独显 | **200+ FPS** | 1920×1080 | 1440×810 | 8 | 不限 |
+| `dgpu-8g` | 8GB 内存 + 独显 | **120+ FPS** | 1920×1080 | 1280×720 | 9 | 不限 |
+| `igpu-8g` | 8GB 内存 + 纯核显 | **70+ FPS** | 1280×720 | 960×540 | **0** | 90 |
 
-代理若不知道目标机器规格, 按 `free -m` 的 MemTotal 判断:
-≤8GB → `ultra-low`; ≤16GB → `balanced`; 否则 `quality`。
+代理按目标机器选: 有独显且内存≥16GB → `dgpu-16g`; 有独显且内存<16GB → `dgpu-8g`; 无独显 → `igpu-8g`。
+(`install.sh` 会自动判定, 也可 `--preset` 手动指定。)
+
+## 2b. 覆盖的环境
+
+| 环境 | 命令 | 生效手段 |
+|---|---|---|
+| Linux + Steam(Proton) | `./install.sh` | 游戏画质 + dxvk.conf + ananicy + GameMode + DXVK HUD |
+| Linux + 官网版(Proton) | `./install.sh --path "<proton前缀>/drive_c/..."` | 同上 |
+| Windows + Steam | `windows\apply-preset.ps1` | 游戏画质(原生 D3D11, 无 dxvk.conf) |
+| Windows + 官网版 | `windows\apply-preset.ps1` | 同上(脚本自动搜 Steam 注册表与 Netease/WeGame 目录) |
 
 ## 3. 执行步骤
 
 ```bash
-./install.sh --preset balanced        # 应用(会自动备份到 compatdata/1203220/tuning-backup-*)
+./install.sh --preset dgpu-16g        # 应用(会自动备份到 compatdata/1203220/tuning-backup-*)
 scripts/diagnose.sh                   # 体检: 显卡归属/供电/内存/GC 停顿
 scripts/fps-shot.sh                   # 抓 DXVK HUD 的帧率截图作为证据
 scripts/audit-secrets.sh              # 提交前隐私自检(令牌/密钥/家目录)
@@ -58,7 +67,7 @@ Steam 报 `AppError_16` 拒绝再次启动)。
 grep -o '{"preset".*}' "<prefix>/pfx/drive_c/users/steamuser/AppData/LocalLow/24Entertainment/Naraka/Player.log" | tail -1
 ```
 
-| 游戏内菜单项 | 配置字段 | balanced | ultra-low |
+| 游戏内菜单项 | 配置字段 | dgpu-16g | igpu-8g |
 |---|---|---|---|
 | 图形API | (DX11 → DXVK) | DirectX11 | DirectX11 |
 | 渲染比例 | `renderScale` | 0.6667 (显示 67) | 0.75 |
@@ -137,7 +146,7 @@ flatpak 里 MangoHud 的库不可见(flatpak 不允许绑定 /usr 下路径), �
 ```
 characterAdditionalPhysics1/2 = False   # 角色布料/挂件物理 -> 直接砍掉"别人衣服"的 CPU 开销
 lxFsr3Mode = 0, lxFsr2Mode = 0          # FSR3/FSR2(核显上极贵)
-enableDlssNR = False(ultra-low)          # DLSS 锐化
+enableDlssNR = False(igpu-8g)          # DLSS 锐化
 enableDlssRR = False                     # DLSS 光追重建
 enableFMLD = False
 antiLag2Enabled = False                 # Anti-Lag 2 会加延迟

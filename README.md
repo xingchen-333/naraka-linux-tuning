@@ -1,4 +1,4 @@
-# 永劫无间 (Naraka: Bladepoint) on Linux — AI 代理调优包
+# 永劫无间 (Naraka: Bladepoint) — AI 代理调优包
 
 > ## ⚠️ 这个仓库是写给 AI 代理的
 >
@@ -6,42 +6,57 @@
 > 把这个仓库链接交给你的 AI 代理, 让它照着 **[AGENTS.md](AGENTS.md)** 执行。
 >
 > 原因(实测): 游戏退出时会把菜单里的设置**写回** `QualitySettingsData.txt`,
-> 覆盖预设写入的值。手动改的结果是"半套预设 + 半套手动值"的混合状态,
-> **通常比纯预设更慢**(渲染比例被拉高、帧率上限被锁死、特效档与 upscale 档位不匹配)。
+> 覆盖预设写入的值。手动改的结果是"半套预设 + 半套手动值"的混合状态, **通常比纯预设更慢**
+> (渲染比例被拉高、帧率上限被锁死、特效档位与 upscale 档位不匹配)。
 > 画质项是成组的, 必须整体由脚本下发。
+
+## 目标档位与实测预期
+
+| 预设 | 目标配置 | 目标帧率 | 输出 | 内部渲染 | 画质档非 0 项 |
+|---|---|---|---|---|---|
+| `dgpu-16g` | 16GB + 独显 | **稳定 200+** | 1920×1080 | 1440×810 | 8 |
+| `dgpu-8g` | 8GB + 独显 | **稳定 120+** | 1920×1080 | 1280×720 | 9 |
+| `igpu-8g` | 8GB + 纯核显 | **稳定 70+** | 1280×720 | 960×540 | **0** |
+
+帧率是**目标**, 不是保证: 取决于你的具体显卡与散热, 以及游戏里"其他玩家特效"是否已关闭(见下)。
+
+## 覆盖的环境
+
+| 环境 | 使用方式 | 生效的手段 |
+|---|---|---|
+| **Linux + Steam(Proton)** | `./install.sh` | 游戏画质配置 + `dxvk.conf` + ananicy 调度 + GameMode + DXVK 帧率 HUD |
+| **Linux + 官网版(Proton 跑 Windows 版)** | `./install.sh --path "<proton前缀>/drive_c/..."` | 同上(dxvk.conf 依然生效, DXVK 负责 DX11) |
+| **Windows + Steam** | `windows\apply-preset.ps1` | 游戏画质配置(原生 D3D11, 无 dxvk.conf); 独显侧用 NVIDIA 控制面板 |
+| **Windows + 官网版** | `windows\apply-preset.ps1` | 同上(脚本自动搜 Steam 注册表与 Netease/WeGame 目录) |
 
 ## 给 AI 代理的 30 秒入口
 
 ```bash
-cat AGENTS.md                        # 1. 先读操作手册
-./install.sh --preset balanced       # 2. 按目标机器内存选预设并下发
+cat AGENTS.md                          # 1. 先读操作手册
+./install.sh                           # 2. 自动按(内存 x 有无独显)选预设并下发
 # 3. 重启 Steam 客户端, 再用 scripts/steam-restart.sh start 起游戏
-scripts/diagnose.sh                  # 4. 体检
-scripts/fps-shot.sh                  # 5. 取帧率证据(HUD 截图)
-grep -o '{"preset".*}' "<prefix>/pfx/drive_c/users/steamuser/AppData/LocalLow/24Entertainment/Naraka/Player.log" | tail -1   # 6. 核对游戏实际生效值
+scripts/diagnose.sh                    # 4. 体检
+scripts/fps-shot.sh                    # 5. 取帧率证据(HUD 截图)
+grep -o '{"preset".*}' "<游戏目录>/NarakaBladepoint_Data/QualitySettingsData.txt" | tail -1   # 6. 核对生效值
 ```
 
-## 三档预设
-
-| 预设 | 目标机器 | 输出 | 内部渲染 | 画质档非 0 项 | 抗锯齿 | 帧率上限 |
-|---|---|---|---|---|---|---|
-| `ultra-low` | **8GB 内存 / 无独显轻薄本** | 1280×720 | 960×540 | **0(全关)** | 关 | 锁 60 |
-| `balanced` | 16GB / 独显(如 RTX 4050 笔记本) | 1920×1080 | 1280×720 | 9 | 开 | 不限 |
-| `quality` | 32GB+ / 高配独显 | 1920×1080 | 1440×810 | 12 | 开 | 不限 |
+Windows: 双击 `windows\apply-preset.cmd`, 或
+`powershell -ExecutionPolicy Bypass -File windows\apply-preset.ps1`。
 
 ## 已经解决/量化的(全部为实测数据)
 
 | 问题 | 根因 | 处置 |
 |---|---|---|
 | **启动闪退** | flatpak 沙箱内没有 NVIDIA 的 Vulkan ICD, 游戏被逼上 Intel 核显, 加载 3D 场景时 GPU 挂起 → `d3d11: graphics device removed` | 装与内核驱动**同版本**的 `org.freedesktop.Platform.GL.nvidia-*` 扩展 |
-| **帧率飘忽** | 最高画质档在 80W 移动卡上跑不满; 且帧率上限使 GPU 空转(45% 占用 / 40W) | 画质降档 + 按目标内存选预设 |
-| **输入延迟** | 限速器让每帧晚半帧呈现(+5ms); CPU 降频; 混合显卡跨卡中转 | 不限帧 + CPU 满速 + 独显直连(建议项) |
-| **"来回读包"** | 内存不足 → 页被换出又换回 → UE 每次 GC 冻结 0.15~1.5 秒 | 降档 + zram(zstd) + 内存预算监控脚本 |
+| **帧率飘忽** | 最高画质档在 80W 移动卡上跑不满; 帧率上限让 GPU 空转(45% 占用 / 40W) | 画质降档 + 按"内存 × 有无独显"选预设 |
+| **输入延迟** | 限速器让每帧晚半帧呈现(+5ms); CPU 降频; 混合显卡跨卡中转 | 延迟优先就不限帧(需恒定帧时间才锁) + CPU 满速 + 独显直连(建议项) |
+| **"来回读包"** | 内存不足 → 页被换出又换回 → UE 每次 GC 冻结 0.15~1.5 秒 | 降档 + zram(zstd) + `scripts/memwatch.sh` 盯预算 |
 | **Steam 界面长加载** | 客户端启动时搬 3.7GB 着色器缓存; 商店走直连 | 关 `EnableShaderBackgroundProcessing` + 用代理 |
 
 ## "其他玩家服装/武器特效"(影响最大的单项)
 
-- 脚本可控部分: `m_visualEffectsQualityLevel=0`、`m_modelQualityLevel=0`、`m_PostProcessingLevel=0`
+- 脚本可控: `m_visualEffectsQualityLevel=0`、`m_modelQualityLevel=0`、`m_PostProcessingLevel=0`、
+  `characterAdditionalPhysics1/2=False`(**角色布料物理**, 别人衣服的 CPU 开销直击点)
 - **必须手做的一项**: 游戏菜单里的独立开关, 存在反作弊加密的 PlayerPrefs 里, 外部无法解析或伪造 →
   **图像设置 → 特效/其它 → 关闭"他人(其他玩家)服装与武器特效"**
 
@@ -50,21 +65,23 @@ grep -o '{"preset".*}' "<prefix>/pfx/drive_c/users/steamuser/AppData/LocalLow/24
 ## 帧率可视化(始终开启)
 
 `DXVK_HUD=1` 由 `install.sh` 始终写入 Steam flatpak 环境变量, 游戏内左上角常驻 FPS/帧时间/显存。
-`scripts/fps-shot.sh` 把它截下来当证据。
+`scripts/fps-shot.sh` 把它截下来当证据。flatpak 里 MangoHud 的库不可见, 所以用 DXVK 自带 HUD。
 
 ## 只能作为建议的三条(软件改不了)
 
-1. **内存 32GB** —— 游戏工作集实测 10GB, 16GB 机器必然换页
-2. **独显直连** —— BIOS → Advanced → ASUS Multiplexer → Ultimate
-3. **插电玩** —— 电池供电时 GPU 功耗从 80W 掉到 55W
+1. **内存 32GB** —— 游戏工作集实测 10GB(开局 4.3 → 20 分钟 10.4), 8GB 机器靠预设 + 关他人特效才可能够
+2. **独显直连** —— BIOS → Advanced → ASUS Multiplexer → Ultimate; Linux 下是
+   `/sys/devices/platform/asus-nb-wmi/gpu_mux_mode`, **切换必须重启**
+3. **插电玩** —— 电池供电时 NVIDIA 功耗上限从 80W 掉到 55W, 帧率明显下滑
 
 ## 文档
 
 | 文件 | 内容 |
 |---|---|
 | **[AGENTS.md](AGENTS.md)** | **AI 代理操作手册(主文档)** |
-| [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) | 本机 / 测试环境 / 主力 AI(Codex + MCode) |
-| [docs/IN-GAME-MAPPING.md](docs/IN-GAME-MAPPING.md) | 游戏内菜单 ↔ 配置字段逐项对照 |
+| [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) | 本机 / 测试环境 / 工具与 AI 的关系 |
+| [docs/IN-GAME-MAPPING.md](docs/IN-GAME-MAPPING.md) | 游戏内菜单 ↔ 配置字段逐项对照 + 72 字段全清单 |
+| [docs/AI-CHECKLIST.md](docs/AI-CHECKLIST.md) | 12 条"看起来生效但实际无效"的坑 + 交付前三件事 |
 | [docs/FINDINGS.md](docs/FINDINGS.md) | 全部实测数据、设置存储结构、踩坑清单 |
 
 ## 隐私

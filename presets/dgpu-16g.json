@@ -1,5 +1,4 @@
 {
-  "_comment": "16GB 主流独显(如 RTX 4050 笔记本)。特效压到最低档但保留模型/纹理/阴影 1 档; 默认不限帧(锁帧会让每帧多等半帧, 延迟更高); 若更看重帧时间恒定与散热, 把 frameRateLimit 和 dxvk.maxFrameRate 改成 90",
   "preset": -1,
   "quality": {
     "m_modelQualityLevel": 1,
@@ -16,18 +15,22 @@
     "m_LightingQualityLevel": 0
   },
   "system": {
-    "renderScale": 0.6667,
+    "renderScale": 0.75,
     "upSamplingType": 1,
     "aaMode": 2,
+    "resolutionWidth": 1920,
+    "resolutionHeight": 1080,
     "frameRateLimit": -1,
     "vSyncCount": 0,
     "reflexMode": 0,
     "enableDlssG": false,
-    "enableDlssNR": true,
+    "enableDlssNR": false,
     "motionBlurEnabled": false,
     "raytracingEnabled": false,
-    "resolutionWidth": 1920,
-    "resolutionHeight": 1080,
+    "raytracingAO": false,
+    "raytracingGI": false,
+    "raytracingReflection": false,
+    "raytracingShadow": false,
     "characterAdditionalPhysics1": false,
     "characterAdditionalPhysics2": false,
     "lxFsr3Mode": 0,
@@ -37,14 +40,11 @@
     "enableDlssRR": false,
     "antiLag2Enabled": false,
     "xellMode": 0,
-    "vrsMode": 0,
-    "raytracingAO": false,
-    "raytracingGI": false,
-    "raytracingReflection": false,
-    "raytracingShadow": false
+    "vrsMode": 0
   },
   "dxvk": {
     "dxvk.hideIntegratedGraphics": 1,
     "dxvk.numCompilerThreads": 4
-  }
+  },
+  "_comment": "16GB 内存 + 独显。目标稳定 200+ FPS: 1080p 输出 / 内部 1440x810 (renderScale 0.75), 画质只压特效与体积光, 不限帧, 关掉所有纯开销项(布料物理/FSR3/DLSS锐化/光追/Anti-Lag2)。"
 }

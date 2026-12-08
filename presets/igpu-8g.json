@@ -1,5 +1,4 @@
 {
-  "_comment": "8GB 内存 + 无独显(核显)轻薄本目标: 稳定 50 帧, 全系统占用 <= 6GB。输出 1280x720 + renderScale 0.75 => 内部 960x540; 12 项画质全 0(含抗锯齿); 关角色布料物理/FSR3/DLSS锐化/光追; 锁 60 帧省电。",
   "preset": -1,
   "quality": {
     "m_modelQualityLevel": 0,
@@ -21,13 +20,17 @@
     "aaMode": 0,
     "resolutionWidth": 1280,
     "resolutionHeight": 720,
-    "frameRateLimit": 60,
+    "frameRateLimit": 90,
     "vSyncCount": 0,
     "reflexMode": 0,
     "enableDlssG": false,
     "enableDlssNR": false,
     "motionBlurEnabled": false,
     "raytracingEnabled": false,
+    "raytracingAO": false,
+    "raytracingGI": false,
+    "raytracingReflection": false,
+    "raytracingShadow": false,
     "characterAdditionalPhysics1": false,
     "characterAdditionalPhysics2": false,
     "lxFsr3Mode": 0,
@@ -37,15 +40,12 @@
     "enableDlssRR": false,
     "antiLag2Enabled": false,
     "xellMode": 0,
-    "vrsMode": 0,
-    "raytracingAO": false,
-    "raytracingGI": false,
-    "raytracingReflection": false,
-    "raytracingShadow": false
+    "vrsMode": 0
   },
   "dxvk": {
-    "dxvk.maxFrameRate": 60,
     "dxvk.hideIntegratedGraphics": 1,
-    "dxvk.numCompilerThreads": 2
-  }
+    "dxvk.numCompilerThreads": 2,
+    "dxvk.maxFrameRate": 90
+  },
+  "_comment": "8GB 内存 + 纯核显(无独显)。目标稳定 70+ FPS: 720p 输出 / 内部 960x540 (renderScale 0.75), 12 项画质全 0(含抗锯齿), 关布料物理/FSR3/DLSS 锐化/光追, 帧率上限 90(高于目标, 极少触发)。"
 }

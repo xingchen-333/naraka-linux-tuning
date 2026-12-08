@@ -44,3 +44,26 @@ grep -o '{"preset".*}' "<prefix>/pfx/drive_c/users/steamuser/AppData/LocalLow/24
 # 再手动在游戏里关闭"其他玩家服装/武器特效"
 scripts/memwatch.sh          # 盯"工作集"列, 目标 <= 6000MB
 ```
+
+## 覆盖面
+
+| 环境 | 入口 | 备注 |
+|---|---|---|
+| Linux + Steam(Proton) | `./install.sh` | 已在本机实测 |
+| Linux + 官网版(Proton 跑 Windows 版) | `./install.sh --path "<proton前缀>/drive_c/..."` | 路径搜索已内置, 需 root 装的 ananicy 同理 |
+| Windows + Steam | `windows/apply-preset.ps1` / `.cmd` | **本机无 PowerShell, 未经本地验证**, 需在目标 Windows 机验证 |
+| Windows + 官网版 | `windows/apply-preset.ps1` | 脚本自动搜 Steam 注册表 + Netease/WeGame 目录 |
+
+Windows 侧只有**游戏自身的画质配置**生效(原生 D3D11, 没有 DXVK), 所以 `dxvk.conf` 只对 Proton 环境有意义。
+
+## 目标帧率(目标值, 取决于具体显卡与散热)
+
+| 预设 | 目标配置 | 目标帧率 |
+|---|---|---|
+| `dgpu-16g` | 16GB + 独显 | 200+ FPS |
+| `dgpu-8g` | 8GB + 独显 | 120+ FPS |
+| `igpu-8g` | 8GB + 纯核显 | 70+ FPS |
+
+本机(RTX 4050 Laptop 80W + 16GB)实测: 不限帧 + 1 档画质 + renderScale 1.0 → 142~183 FPS;
+把 renderScale 降到 0.75(同画质)后帧率进一步上升。8GB 核显机器的目标 70+ 需要:
+全 0 画质 + 960×540 内部渲染 + 关他人特效 + 桌面尽量空。
