@@ -1,0 +1,27 @@
+# 永劫无间调优: 把 CPU 峰值频率限制在 3.6GHz
+#
+# 为什么需要:
+#   满频跑对局时封装温度 77~87C, 会触发 core 级降频, 频率在
+#   3499 <-> 4700MHz 之间来回跳, 每次跨越都是一次帧时间突变 = 抽帧感。
+#   限到 3.6GHz 后 core 级降频计数归零。
+#
+# 为什么必须装成服务:
+#   /sys/devices/system/cpu/.../scaling_max_freq 是内核运行时接口,
+#   **重启即失效**。本项目早期就因为这个出现过"配置莫名其妙丢了"。
+#
+# 代价: 单核性能约 -14%。延迟/稳定性优先时启用。
+#
+# 安装: NARAKA_CPU_CAP=1 ./install.sh
+# 卸载: sudo systemctl disable --now naraka-cpufreq.service
+[Unit]
+Description=Naraka tuning: cap CPU max freq to 3.6GHz (stable frame times)
+After=multi-user.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'for i in 0 1 2 3; do echo 3600000 > /sys/devices/system/cpu/cpu$i/cpufreq/scaling_max_freq 2>/dev/null; done; exit 0'
+ExecStop=/bin/sh -c 'for i in 0 1 2 3; do echo 4700000 > /sys/devices/system/cpu/cpu$i/cpufreq/scaling_max_freq 2>/dev/null; done; exit 0'
+
+[Install]
+WantedBy=multi-user.target

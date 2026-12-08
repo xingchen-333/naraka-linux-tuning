@@ -1,35 +1,79 @@
-# AI 代理自检清单: 哪些"看起来生效但其实没生效"
+# AI 交付前检查清单
 
-代理交付前逐条核对。这些都是本项目实测踩过的坑。
+> 每一条都是本项目**真实踩过**的坑, 不是假想。
+> 详细解释见 [`docs/REASONING.md`](REASONING.md) 与 [`docs/FINDINGS.md`](FINDINGS.md)。
 
-| # | 现象 | 真因 | 处理 |
+---
+
+## 1. "看起来生效但实际无效"的坑 (12 条)
+
+| # | 做法 | 为什么无效 | 怎么验证 |
 |---|---|---|---|
-| 1 | 改了配置, 游戏里没变化 | 游戏**启动时**才读配置 | 改完必须重启游戏 |
-| 2 | 改了 flatpak 环境变量, 没变化 | 环境在 **Steam 客户端启动时**注入 | 改完必须重启 Steam 客户端 |
-| 3 | 配置项写了却被改回去 | 游戏对部分字段做归一化(`preset`/`renderScale`/`upSamplingType`/`frameRateLimit`) | 以**游戏日志打印的生效值**为准: `grep -o '{"preset".*}' Player.log | tail -1` |
-| 4 | 游戏启动报 `AppError_16` | 直接 kill 内层进程 → 启动器 `StartGame.exe` 残留, Steam 认为还在运行 | 必须用 `scripts/steam-restart.sh` 启停 |
-| 5 | 覆盖层不显示 | flatpak 里 **MangoHud 的库不可见**(flatpak 不允许绑 /usr 下路径) | 用 DXVK 自带 HUD(`DXVK_HUD=1`) |
-| 6 | 帧率突然变差 | **电池供电**时 NVIDIA 功耗上限 80W→55W | `scripts/diagnose.sh` 会打印功耗上限, 必须插电 |
-| 7 | 游戏跑在核显上(会闪退) | 沙箱缺 NVIDIA Vulkan ICD, 或扩展版本≠内核驱动版本 | 扩展版本必须与 `/proc/driver/nvidia/version` 完全一致 |
-| 8 | GameMode 没效果 | flatpak 默认没有 `com.feralinteractive.GameMode` 总线权限 | `flatpak override --user --talk-name=com.feralinteractive.GameMode` |
-| 9 | ananicy 规则没生效 | 规则装在 `/etc/ananicy.d/`, 且要 reload | `sudo systemctl restart ananicy-cpp`; 规则只认**精确进程名** |
-| 10 | Steam 界面长时间加载 | 客户端启动时搬 3.7GB 着色器缓存 | `EnableShaderBackgroundProcessing=0`; 商店要代理 |
-| 11 | 卡顿像"来回读包" | 内存不足 → 页被换出换回 → UE 每次 GC 停 0.15~1.5 秒 | `scripts/memwatch.sh` 看"工作集"列 |
-| 12 | 设了帧率上限反而更卡 | 限速器让每帧晚半帧呈现(+5ms), 且卡在边界时帧时间抖 | 延迟优先就别锁; 要帧时间恒定才锁, 且要低于可持续帧率 |
+| 1 | 用 `Player.log` 帧计数器在大厅取样当对局帧率 | 场景错配: 大厅 272 FPS, 对局 43.7 FPS | 看 `scenes.py timeline` 的场景标志 |
+| 2 | `MALLOC_ARENA_MAX=2` 省内存 | glibc arena 锁竞争, 16 线程基准慢 16.8 倍 | 基准测试对比 default |
+| 3 | 切 DX12 换 Reflex | vkd3d-proton 无 Reflex 实现 | grep low_latency in libvkd3d-1.dll -> 0 处 |
+| 4 | `/sys/module/intel_pstate/parameters/max_perf_pct` 限频 | intel_pstate active 模式不暴露 | cat 该文件 -> No such file |
+| 5 | flatpak 里绑定 `/usr/lib/mangohud` | flatpak 保留 `/usr`, 路径被预订 | 报 "路径 /usr 已被 Flatpak 预订" |
+| 6 | 手改 `tempdx12.txt` 切 DX12 | 带 MD5 校验, 被判伪造删除 | 文件消失 |
+| 7 | 改 `renderScale`/`frameRateLimit` 就完事 | 游戏启动时按 preset 重算这些字段 | 看日志里的生效值 |
+| 8 | 手动改游戏内画质菜单 | 游戏退出时把菜单值写回配置 | `QualitySettingsData.txt` 变了 |
+| 9 | 看到 VSZ 31GB 就去"省内存" | 那是 Wine 64 位地址空间预留, RSS 只有 5.9GB | 对比 RSS 而不是 VSZ |
+| 10 | `/sys` 写 CPU 频率就完事 | **重启即失效** | 装 systemd 服务 |
+| 11 | tesseract OCR 读 DXVK HUD | 描边点阵字体, 实测 100% 失败 | 改用截图拼接让 AI 读图 |
+| 12 | `pkill -f "steamrt64/steam"` | 会匹配到自身命令行 | 用 `[s]teamrt64/steam` 括号技巧 |
 
-## 交付前必须做的三件事
+---
 
-1. `scripts/diagnose.sh` —— 无 `[X]` 项
-2. `scripts/fps-shot.sh` —— 拿到 HUD 帧率截图, 且波动 ≤ ±10%
-3. `scripts/audit-secrets.sh` —— 输出"干净, 可以推送"
+## 2. 交付前必做的三件事
 
-## 工具链备注
+### (1) 分场景取证, 并在报告里写明场景
 
-craft-anything(`craft-anything-cli`)可以调用 Codex 做深度分析:
-```bash
-craft-anything-cli --project /tmp/x.cany --deep --allow-run chat --target AGENTS.md "审阅…"
-craft-anything-cli --project /tmp/x.cany --allow-run report --format md --out REPORT.md
-```
-**前提**: Codex CLI 需要有效登录(`codex login`)。若报
-`Failed to refresh token: 403 Forbidden`, 说明登录令牌过期, 先重新登录。
-`craft-anything-cli doctor` 可以检查 AI 后端与各种引擎是否就绪。
+任何帧率数字都必须带这三个限定:
+
+    [场景: map_id 4900006] [人数: 游戏日志不记录, 需人工确认] [方法: DXVK HUD 直读, 12 次采样]
+
+不允许只写 "实测 XXX FPS"。
+
+### (2) 核对游戏实际生效值, 而不是核对配置文件
+
+    LOG="<prefix>/pfx/drive_c/users/steamuser/AppData/LocalLow/24Entertainment/Naraka/Player.log"
+    grep -o '{"preset".*}' "$LOG" | tail -1                  # 画质生效值
+    grep -o 'numJobWorkerThreads:[0-9]*' "$LOG" | head -1    # 线程数生效值
+    grep -c 'device removed' "$LOG"                          # 闪退计数, 必须是 0
+
+### (3) 隐私自检
+
+    scripts/audit-secrets.sh
+
+必须全绿: 无令牌 / 密钥 / 邮箱 / 家目录绝对路径 / 提交历史泄漏。
+
+---
+
+## 3. 改动可回滚性
+
+| 改动 | 回滚方式 |
+|---|---|
+| `QualitySettingsData.txt` / `dxvk.conf` | `./install.sh --uninstall` (读最新 tuning-backup-*) |
+| `IntelCPU.cfg` | 备份在 `tuning-backup-*/IntelCPU.cfg`; 或删掉新增的那一行 |
+| flatpak override | `flatpak override --user --reset com.valvesoftware.Steam` |
+| ananicy 规则 | `sudo rm /etc/ananicy.d/00-naraka.rules && sudo systemctl restart ananicy-cpp` |
+| CPU 频率服务 | `sudo systemctl disable --now naraka-cpufreq.service` |
+| Steam 着色器后台预载 | 把 `EnableShaderBackgroundProcessing` 改回 1 |
+
+---
+
+## 4. 报告写作规范 (给 AI 代理)
+
+**必须写**:
+- 实测数字 + 场景 + 方法
+- 改动前后的**对比表**
+- 哪些是**实测**, 哪些是**推演**, 哪些**未验证**
+
+**不许写**:
+- 把目标值说成实测值
+- 把大厅/加载期数字说成对局数字
+- 没有基准测试就宣称"更快"
+- 掩盖"只在一台机器、只在一个场景测过"这个事实
+
+> 早期版本正是因为没遵守这条, 在 README 里写了 "实测 250 FPS"(实际是大厅数字),
+> 而真实对局只有 43.7 FPS。这个教训已经写进 `docs/REASONING.md` 第 0 节。

@@ -6,87 +6,169 @@
 > 代价是有画质损失 —— 但那总比打不了强。
 >
 > **"稳定运行"的定义**(不是帧率截图好看就算):
-> - **不卡顿**: 帧时间不忽长忽短, 没有每几秒一次的顿挫
-> - **不抽帧**: 不会周期性掉一帧、不会画面撕裂式跳动
-> - **长时间一致**: 连开几小时, 手感和帧率与刚启动时一样(不掉帧、不越跑越卡)
-> - 目标帧率: 16GB+独显 **200+**, 8GB+独显 **120+**, 8GB+纯核显 **70+**
+> - **不卡顿**: 帧时间不忽长忽长, 没有每几秒一次的顿挫
+> - **不抽帧**: 不会周期性掉一帧
+> - **长时间一致**: 连开几小时, 手感和帧率与刚启动时一样
 >
 > 这不是"改几个选项"的手工活, 所以**请让 AI 来做**: 把仓库链接交给你的 AI 代理,
 > 它照着 [AGENTS.md](AGENTS.md) 执行即可。人类手动进游戏改画质, **反而会把优化覆盖掉**。
 
-## 目标档位与实测预期
+---
 
-| 预设 | 目标配置 | 目标帧率 | 输出 | 内部渲染 | 画质档非 0 项 |
-|---|---|---|---|---|---|
-| `dgpu-16g` | 16GB + 独显 | **稳定 200+** | 1920×1080 | 1440×810 | 9 |
-| `dgpu-8g` | 8GB + 独显 | **稳定 120+** | 1920×1080 | 1280×720 | 6 |
-| `igpu-8g` | 8GB + 纯核显 | **稳定 70+** | 1280×720 | 960×540 | **0** |
+## 最重要的三件事 (如果只读三行, 读这个)
 
-帧率是**目标**, 不是保证: 取决于你的具体显卡与散热, 以及游戏里"其他玩家特效"是否已关闭(见下)。
+1. **[docs/REASONING.md](docs/REASONING.md) 是核心** —— 里面是**思路**: 怎么诊断、
+   怎么定位、为什么这么改、以及踩过的坑。**只读命令不看思路, 后人会重新绕一遍弯路。**
+2. **分清场景再谈帧率** —— 同一个游戏进程里, 大厅能跑 272 FPS, 30 人混战只有 43.7 FPS。
+   早期版本把大厅数字当对局帧率宣传, 是**明确的错误**。
+3. **收益最大的一处改动不是画质, 是线程数** —— 游戏自带的
+   `StreamingAssets/IntelCPU.cfg` 里没有你的 CPU 型号, Unity 就只用 3 个工作线程,
+   30 人混战时把渲染线程饿死。补上你的 CPU 型号后, 本机实测 **43.7 -> 127.8 FPS**。
+
+---
+
+## 本机实测 (i5-13500H + RTX 4050 Laptop 80W + 16GB, map_id 4900006 对局)
+
+| 指标 | 调优前 | 调优后 |
+|---|---|---|
+| **对局帧率 (HUD 直读)** | **43.7** | **127.8 平均** (最低 100.8 / 最高 135.8) |
+| 帧时间 | 22.9 ms | **7.8 ms** |
+| GPU 占用 | 33% ~ 41% | 46% ~ 64% |
+| 渲染线程 `UnityGfxDeviceW` | 93.7% (被饿死) | **53.0%** |
+| Unity GC 冻结 | 9 次共 7.52 s | 1 次 0.86 s |
+| Unity Job Worker 数 | 3 | **6** |
+
+**归因说明(重要, 别过度解读)**: 43.7 -> 127.8 是**三处改动同时生效**的结果,
+本轮**没有做严格的单变量对照**。已知:
+
+- **Job Worker 3 -> 6 是主因**: 渲染线程 UnityGfxDeviceW 从 93.7% 降到 53.0%,
+  Job Worker 从 3x68% 变成 6x30.7% -- 渲染线程不再被饿死。
+- **频率上限 3.6GHz 单独做过 A/B**(同一局、同一场景、连续采样):
+  开启 = 平均 **127.8** (100.8~135.8), 关闭 = 平均 **111.0** (108.1~116.5)。
+  **锁频反而更快**, 因为避免了 core 级降频造成的帧时间抖动。
+- **移除 MALLOC_ARENA_MAX** 的单独收益**未测量**。
+- 改前/改后的进程运行时长不同(约 30 分钟 vs 约 20 分钟),
+  GC 冻结次数"9 次 -> 1 次"的对比窗口不等长, **只能当趋势看, 不能当精确倍数**。
+
+> **想自己验证归因?** 见 docs/REASONING.md 第 5 节: 每次只改一个字段 -> 重启 ->
+> 同一场景采样。这是本项目最需要的补充实测。
+
+12 次连续采样: 116.4 / 133.7 / 128.6 / 118.2 / 132.1 / 133.2 / 133.1 / 133.2 / 135.8 / 122.3 / 131.4 / 100.8
+
+> 场景: `map_id 4900006`, DXVK HUD 直读。玩家数游戏日志不记录, 未能自动核实。
+> 测量方法与工具见 [docs/FINDINGS.md](docs/FINDINGS.md) 第 0 / 2.3 节。
+
+### 目标档位 (注意区分"目标"与"实测")
+
+| 预设 | 目标配置 | 目标帧率 | 实测状态 |
+|---|---|---|---|
+| `dgpu-16g` | 16GB + 独显 | 稳定 200+ | **实测 127.8**(见上), 200+ 未验证 |
+| `dgpu-8g` | 8GB + 独显 | 稳定 120+ | **无实机数据**(推演) |
+| `igpu-8g` | 8GB + 纯核显 | 稳定 70+ | **无实机数据**(推演) |
+
+> **诚实标注**: 只有 `dgpu-16g` 有实机数据, 且只有**一个场景**。
+> 200+ / 120+ / 70+ 是**目标值**, 请勿当作实测。贡献实测数据是本仓库最需要的。
+
+---
 
 ## 覆盖的环境
 
 | 环境 | 使用方式 | 生效的手段 |
 |---|---|---|
-| **Linux + Steam(Proton)** | `./install.sh` | 游戏画质配置 + `dxvk.conf` + ananicy 调度 + GameMode + DXVK 帧率 HUD |
-| **Linux + 官网版(Proton 跑 Windows 版)** | `./install.sh --path "<proton前缀>/drive_c/..."` | 同上(dxvk.conf 依然生效, DXVK 负责 DX11) |
-| **Windows + Steam** | `windows\apply-preset.ps1` | 游戏画质配置(原生 D3D11, 无 dxvk.conf); 独显侧用 NVIDIA 控制面板 |
-| **Windows + 官网版** | `windows\apply-preset.ps1` | 同上(脚本自动搜 Steam 注册表与 Netease/WeGame 目录) |
+| **Linux + Steam(Proton)** | `./install.sh` | 画质预设 + dxvk.conf + ananicy + GameMode + DXVK HUD + **IntelCPU.cfg 线程数** |
+| **Linux + 官网版(Proton)** | `./install.sh --path "<proton前缀>/drive_c/..."` | 同上 |
+| **Windows + Steam** | `windows\apply-preset.ps1` | 画质配置(原生 D3D11); 线程数需手改 IntelCPU.cfg |
+| **Windows + 官网版** | `windows\apply-preset.ps1` | 同上 |
 
-## 给 AI 代理的 30 秒入口
+---
+
+## 给 AI 代理的入口
 
 ```bash
-cat AGENTS.md                          # 1. 先读操作手册
-./install.sh                           # 2. 自动按(内存 x 有无独显)选预设并下发
-# 3. 重启 Steam 客户端, 再用 scripts/steam-restart.sh start 起游戏
-scripts/diagnose.sh                    # 4. 体检
-scripts/fps-shot.sh                    # 5. 取帧率证据(HUD 截图)
-grep -o '{"preset".*}' "<游戏目录>/NarakaBladepoint_Data/QualitySettingsData.txt" | tail -1   # 6. 核对生效值
+# 0. 先读思路(必读, 不要跳过)
+cat docs/REASONING.md
+
+# 1. 应用
+./install.sh                    # 自动按(内存 x 有无独显)选预设
+
+# 2. 重启 Steam 客户端(flatpak 的环境变量在客户端启动时注入)
+# 3. 用 scripts/steam-restart.sh start 起游戏(不要直接 kill 内层进程)
+scripts/steam-restart.sh start
+
+# 4. 证据
+python3 scripts/scenes.py timeline   # 当前处于哪个场景
+python3 scripts/hudfps.py sample 12 # 抓 HUD 帧率(游戏窗口要前台)
+python3 scripts/scenes.py gc         # 顿挫来源
+python3 scripts/diagnose.sh          # 体检
+scripts/audit-secrets.sh             # 提交前隐私自检
 ```
 
 Windows: 双击 `windows\apply-preset.cmd`, 或
 `powershell -ExecutionPolicy Bypass -File windows\apply-preset.ps1`。
 
-## 已经解决/量化的(全部为实测数据)
+---
+
+## 已解决/量化的
 
 | 问题 | 根因 | 处置 |
 |---|---|---|
-| **启动闪退** | flatpak 沙箱内没有 NVIDIA 的 Vulkan ICD, 游戏被逼上 Intel 核显, 加载 3D 场景时 GPU 挂起 → `d3d11: graphics device removed` | 装与内核驱动**同版本**的 `org.freedesktop.Platform.GL.nvidia-*` 扩展 |
-| **帧率飘忽** | 最高画质档在 80W 移动卡上跑不满; 帧率上限让 GPU 空转(45% 占用 / 40W) | 画质降档 + 按"内存 × 有无独显"选预设 |
-| **输入延迟** | 限速器让每帧晚半帧呈现(+5ms); CPU 降频; 混合显卡跨卡中转 | 延迟优先就不限帧(需恒定帧时间才锁) + CPU 满速 + 独显直连(建议项) |
-| **"来回读包"** | 内存不足 → 页被换出又换回 → UE 每次 GC 冻结 0.15~1.5 秒 | 降档 + zram(zstd) + `scripts/memwatch.sh` 盯预算 |
+| **启动闪退** | flatpak 沙箱内没有 NVIDIA 的 Vulkan ICD, 游戏被逼上 Intel 核显 -> `d3d11: graphics device removed` | 装与内核驱动**同版本**的 `org.freedesktop.Platform.GL.nvidia-*` 扩展 |
+| **30人混战掉到 40 帧** | 游戏自带 `IntelCPU.cfg` 没有本机 CPU 型号 -> Unity 只开 3 个 Job Worker -> 渲染线程饿死 + GC 冻结变长 | **补上本机 CPU 型号**, Job Worker 3 -> 6, 实测 **43.7 -> 127.8 FPS** |
+| **"来回读包"/顿挫** | 内存不足 -> 页被换出又换回 -> Unity 每次 GC 冻结 0.15~1.5 秒 | 降档 + zram(zstd) + `scripts/scenes.py gc` 盯预算 |
+| **输入延迟** | 限速器让每帧晚半帧呈现(+5ms); CPU 降频; 混合显卡跨卡中转 | 延迟优先就不限帧 + CPU 满速 + 独显直连(建议项) |
 | **Steam 界面长加载** | 客户端启动时搬 3.7GB 着色器缓存; 商店走直连 | 关 `EnableShaderBackgroundProcessing` + 用代理 |
+
+---
 
 ## "其他玩家服装/武器特效"(影响最大的单项)
 
 - 脚本可控: `m_visualEffectsQualityLevel=0`、`m_modelQualityLevel=0`、`m_PostProcessingLevel=0`、
-  `characterAdditionalPhysics1/2=False`(**角色布料物理**, 别人衣服的 CPU 开销直击点)
-- **必须手做的一项**: 游戏菜单里的独立开关, 存在反作弊加密的 PlayerPrefs 里, 外部无法解析或伪造 →
-  **图像设置 → 特效/其它 → 关闭"他人(其他玩家)服装与武器特效"**
+  `characterAdditionalPhysics1/2=False`(**角色布料物理** —— 别人衣服的 CPU 开销直击点)
+- **必须手做的一项**: 游戏菜单里的独立开关, 存在反作弊加密的 PlayerPrefs 里, 外部无法解析或伪造 ->
+  **图像设置 -> 特效/其它 -> 关闭"他人(其他玩家)服装与武器特效"**
 
 以上都是客户端渲染参数(游戏菜单里同样可调), 只改变本机看到的画面。
 
+---
+
 ## 帧率可视化(始终开启)
 
-`DXVK_HUD=1` 由 `install.sh` 始终写入 Steam flatpak 环境变量, 游戏内左上角常驻 FPS/帧时间/显存。
-`scripts/fps-shot.sh` 把它截下来当证据。flatpak 里 MangoHud 的库不可见, 所以用 DXVK 自带 HUD。
+`DXVK_HUD=1` 由 `install.sh` 写入 Steam flatpak 环境变量, 游戏内左上角常驻 FPS/帧时间/显存。
+`scripts/hudfps.py` 抓它当证据。
+
+> **注意**: DXVK HUD 用的是带描边的点阵字体, **tesseract OCR 实测 100% 失败**。
+> `hudfps.py` 因此改为自动截图 + 切出 FPS 行 + **拼成一张对照图**, 由 AI 代理直接读图。
+
+---
 
 ## 只能作为建议的三条(软件改不了)
 
-1. **内存 32GB** —— 游戏工作集实测 10GB(开局 4.3 → 20 分钟 10.4), 8GB 机器靠预设 + 关他人特效才可能够
-2. **独显直连** —— BIOS → Advanced → ASUS Multiplexer → Ultimate; Linux 下是
+1. **内存 32GB** —— 游戏工作集实测 10GB, 8GB 机器靠预设 + 关他人特效才可能够
+2. **独显直连** —— BIOS -> Advanced -> ASUS Multiplexer -> Ultimate; Linux 下是
    `/sys/devices/platform/asus-nb-wmi/gpu_mux_mode`, **切换必须重启**
-3. **插电玩** —— 电池供电时 NVIDIA 功耗上限从 80W 掉到 55W, 帧率明显下滑
+3. **插电玩** —— 电池供电时 NVIDIA 功耗上限从 80W 掉到 55W
+
+---
 
 ## 文档
 
 | 文件 | 内容 |
 |---|---|
-| **[AGENTS.md](AGENTS.md)** | **AI 代理操作手册(主文档)** |
+| **[docs/REASONING.md](docs/REASONING.md)** | **核心: 诊断思路 / 优化思路 / 踩坑 / 下一步** |
+| **[AGENTS.md](AGENTS.md)** | AI 代理操作手册(主文档) |
+| [docs/FINDINGS.md](docs/FINDINGS.md) | 全部实测数据(按场景分类) |
+| [docs/AI-CHECKLIST.md](docs/AI-CHECKLIST.md) | "看起来生效但实际无效"的坑 + 交付前三件事 |
+| [docs/IN-GAME-MAPPING.md](docs/IN-GAME-MAPPING.md) | 游戏内菜单 <-> 配置字段逐项对照 + 72 字段全清单 |
 | [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) | 本机 / 测试环境 / 工具与 AI 的关系 |
-| [docs/IN-GAME-MAPPING.md](docs/IN-GAME-MAPPING.md) | 游戏内菜单 ↔ 配置字段逐项对照 + 72 字段全清单 |
-| [docs/AI-CHECKLIST.md](docs/AI-CHECKLIST.md) | 12 条"看起来生效但实际无效"的坑 + 交付前三件事 |
-| [docs/FINDINGS.md](docs/FINDINGS.md) | 全部实测数据、设置存储结构、踩坑清单 |
+
+## 参与贡献
+
+**PR 前请先读 [docs/REASONING.md](docs/REASONING.md)**, 它列出了:
+- 已知的坑(避免重复踩)
+- 明确的下一步方向(挑一个做)
+- 提交前必须满足的检查项(尤其是: 帧率数字必须标注场景/人数/测量方式)
+
+**最需要的是实测数据** —— 尤其 8GB 机器、排位/娱乐模式、长时间(数小时)一致性。
 
 ## 隐私
 

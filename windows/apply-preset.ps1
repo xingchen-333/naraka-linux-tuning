@@ -121,6 +121,31 @@ Set-Props $dst.l22SystemQualitySetting  $pre.system
 $dst | ConvertTo-Json -Depth 10 -Compress | Set-Content $cfg -Encoding UTF8
 Ok "$CfgName 已更新"
 
+Say "Unity Job Worker 线程数 (IntelCPU.cfg)"
+# 游戏自带的表按 CPU 型号字符串匹配; 缺型号就退回默认 3 个 Worker,
+# 人多时会把渲染线程饿死 (实测 UnityGfxDeviceW 93.7% -> 53.0%)。
+# 详见 docs/REASONING.md 第 3.1 节
+$cpuCfg = Join-Path (Join-Path $gameDir $DataDirName) "StreamingAssets\IntelCPU.cfg"
+if (Test-Path $cpuCfg) {
+    $brand = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+    if ($brand) {
+        if (-not (Select-String -Path $cpuCfg -SimpleMatch -Pattern $brand -Quiet)) {
+            # 经验值: 性能核数 + 2 (4 P 核 -> 6)。给太多会让 E 核抢 P 核的活。
+            $pc = Get-CimInstance Win32_Processor | Select-Object -First 1
+            $pcores = $pc.NumberOfCores
+            $jobs = [math]::Min(8, [math]::Max(2, $pcores + 2))
+            Copy-Item $cpuCfg (Join-Path $backupDir "IntelCPU.cfg") -Force
+            Add-Content -Path $cpuCfg -Value "$brand, $jobs" -Encoding UTF8
+            Ok "已为 $brand 设定 Job Worker = $jobs (重启游戏后生效)"
+            Write-Host "     核对: 在 Player.log 里 grep numJobWorkerThreads"
+        } else {
+            Ok "$brand 已在表中, 跳过"
+        }
+    } else { Warn "读不到 CPU 型号, 跳过 IntelCPU.cfg" }
+} else {
+    Warn "没有 IntelCPU.cfg (官网版可能没有), 跳过"
+}
+
 Say "核对游戏实际生效值"
 Write-Host "   游戏内: 图像设置 -> 整体质量=自定义, 渲染比例/分辨率/帧率上限 应与预设一致"
 Write-Host "   文件:  Select-String -Path '$cfg' -Pattern 'renderScale'"

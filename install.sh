@@ -165,9 +165,68 @@ if command -v ananicy-cpp >/dev/null 2>&1; then
 fi
 systemctl --user enable --now gamemoded 2>/dev/null && ok "gamemoded 已启用" || warn "gamemoded 未启用(可选: sudo pacman -S gamemode lib32-gamemode)"
 if [ -d "$HOME/.var/app/com.valvesoftware.Steam" ]; then
+  # 注意: 绝对不要设置 MALLOC_ARENA_MAX。
+  # glibc 每个 arena 有一把锁, 限成 2 个会让游戏里 152 个线程挤在 2 把锁上,
+  # 实测 16 线程基准比默认值慢 16.8 倍 (1.68s vs 0.10s)。详见 docs/REASONING.md 第 3.2 节
   flatpak override --user --talk-name=com.feralinteractive.GameMode \
-                   --env=DXVK_HUD=1 --env=MALLOC_ARENA_MAX=2 \
-                   com.valvesoftware.Steam 2>/dev/null && ok "Steam Flatpak: GameManager 总线 + DXVK HUD + malloc arena"
+                   --unset-env=MALLOC_ARENA_MAX \
+                   --env=DXVK_HUD=1 \
+                   com.valvesoftware.Steam 2>/dev/null && ok "Steam Flatpak: GameMode 总线 + DXVK HUD (已排除 MALLOC_ARENA_MAX)"
+fi
+
+say "Unity Job Worker 线程数 (IntelCPU.cfg)"
+# 游戏自带的表按 CPU 型号字符串匹配; 缺型号就退回默认 3 个 Worker,
+# 30 人混战时 3 个 Worker 会把渲染线程饿死 (实测 UnityGfxDeviceW 93.7% -> 53.0%)。
+# 详见 docs/REASONING.md 第 3.1 节
+CPUCFG="$GAME_DIR/$DATADIRNAME/StreamingAssets/IntelCPU.cfg"
+if [ -f "$CPUCFG" ]; then
+  CPUBRAND="$(sed -n 's/^model name[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo | head -1)"
+  CPUVENDOR="$(sed -n 's/^vendor_id[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo | head -1)"
+  NCPU="$(grep -cE '^processor[[:space:]]*:' /proc/cpuinfo 2>/dev/null || echo 0)"
+  # 性能核数 = 频率上限最高的那些核 (Intel 混合架构: P 核上限高于 E 核)
+  FREQS=""
+  for i in $(seq 0 $((NCPU-1))); do
+    m="/sys/devices/system/cpu/cpu$i/cpufreq/cpuinfo_max_freq"
+    [ -f "$m" ] && FREQS="$FREQS $(cat "$m")"
+  done
+  MAXALL="$(echo "$FREQS" | tr ' ' '\n' | grep -E '^[0-9]+$' | sort -rn | head -1)"
+  [ -z "$MAXALL" ] && MAXALL=4700000
+  PCORES="$(echo "$FREQS" | tr ' ' '\n' | grep -E '^[0-9]+$' | \
+            awk -v mx="$MAXALL" '$1 >= mx - 100000 {c++} END {print c+0}')"
+  [ -z "$PCORES" ] || [ "$PCORES" -eq 0 ] && PCORES=$(( NCPU / 3 ))
+  if [ "$CPUVENDOR" != "GenuineIntel" ]; then
+    warn "IntelCPU.cfg 是 Intel 专用的表; 当前 CPU 是 '$CPUVENDOR', 跳过"
+  elif [ -n "$CPUBRAND" ] && ! grep -qF "$CPUBRAND" "$CPUCFG"; then
+    # 经验值: 性能核数 + 2 (本机 4 P 核 -> 6)。给太多会让 E 核抢 P 核的活。
+    JOBS=$(( PCORES + 2 ))
+    [ "$JOBS" -gt 8 ] && JOBS=8
+    [ "$JOBS" -lt 2 ] && JOBS=2
+    cp -p "$CPUCFG" "$BACKUP_DIR/IntelCPU.cfg" 2>/dev/null || true
+    printf '%s, %d\n' "$CPUBRAND" "$JOBS" >> "$CPUCFG"
+    ok "已为 $CPUBRAND 设定 Job Worker = $JOBS (重启游戏后生效)"
+    echo "     核对: 在 Player.log 里 grep numJobWorkerThreads"
+  elif [ -n "$CPUBRAND" ]; then
+    ok "$CPUBRAND 已在表中, 跳过"
+  else
+    warn "读不到 CPU 型号, 跳过 IntelCPU.cfg"
+  fi
+else
+  warn "没有 IntelCPU.cfg (官网版可能没有), 跳过"
+fi
+
+if [ "${NARAKA_CPU_CAP:-0}" = "1" ]; then
+  say "CPU 频率上限 3.6GHz (可选项)"
+  echo "  需 root 授权; 装成 systemd 服务, 重启后仍然生效"
+  if pkexec install -m644 "$HERE/config/naraka-cpufreq.service" /etc/systemd/system/naraka-cpufreq.service 2>/dev/null; then
+    pkexec systemctl daemon-reload 2>/dev/null
+    pkexec systemctl enable naraka-cpufreq.service 2>/dev/null && ok "naraka-cpufreq.service 已安装并启用"
+    pkexec systemctl start naraka-cpufreq.service 2>/dev/null && ok "已立即应用"
+  else
+    warn "需要图形授权, 已跳过"
+  fi
+else
+  echo "  [可选] 想要 core 级降频归零(帧时间更稳): NARAKA_CPU_CAP=1 ./install.sh"
+  echo "          代价: 单核性能约 -14%"
 fi
 
 say "验证"

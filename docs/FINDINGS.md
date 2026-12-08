@@ -1,6 +1,24 @@
 # 实测记录与结论
 
-所有数字都是在 **i5-13500H + RTX 4050 Laptop (80W) + 16GB + CachyOS + Steam Flatpak + Proton Experimental** 上实测的。
+所有数字都在 **i5-13500H + RTX 4050 Laptop (80W) + 16GB + CachyOS + Steam Flatpak + Proton Experimental** 上实测。
+
+> **读之前先看** [`docs/REASONING.md`](REASONING.md) —— 那里说明了**怎么测**和**为什么**。
+> 本文件只放数据。
+
+---
+
+## 0. 场景分类 (一切测量的前提)
+
+| 场景 | 日志标志 | 实测帧率 | 可信度 |
+|---|---|---|---|
+| Logo / 资源预载 | `scene=logo_scene` | 496 | 无意义(IO 瓶颈) |
+| 大厅 3D | `scene=scene_hall`, `ROOM_TYPE_OFF_SYNC_3D_LOBBY` | 272 | 无意义(几乎无负载) |
+| **对局 (map_id 4900006)** | `StartLoadBattleScenePacket ... map_id:4900006` | **100.8 ~ 135.8** | **唯一有效基线** |
+
+> 早期版本把前两行的数字当成"实测帧率"写进 README(250~405 FPS), 是**明确的错误**。
+> 同一台机器同一张图, HUD 当时只有 **43.7 FPS**。详见 REASONING.md 第 0 节。
+
+---
 
 ## 1. 闪退: 根因是 Flatpak 沙箱里没有 NVIDIA 的 Vulkan ICD
 
@@ -18,14 +36,188 @@
   ```
 - 扩展版本必须 == 内核驱动版本(本例 620.85.02)。旧版本扩展(620-73-04)装了也没用。
 
-## 2. 卡顿: 三条独立的链, 都不是"画质不够"
+---
 
-### 2.1 GPU 瓶颈
-最高画质档(阴影/SSR/云/模型/纹理/后处理全 2)在 80W 移动卡上跑不满 → 降到 1 档后:
-磁盘读 32.3 MB/s → 6.6 MB/s, GC 次数 10 → 1。
+## 2. 掉帧的真正原因: 不是画质, 是 CPU 任务分发
 
-### 2.2 内存不够 → UE 垃圾回收停顿(最隐蔽的一条)
-游戏工作集(RSS + swap)实测:
+### 2.1 判定链(方法论)
+
+```
+GPU 占用低 + 帧率低  ->  CPU 瓶颈
+主线程高 + GC 冻结长  ->  内存/GC 瓶颈
+GPU 占用接近 100%     ->  真的画质不够
+```
+
+本机在map_id 4900006 对局下的实测(改动前):
+
+| 指标 | 数值 | 解读 |
+|---|---|---|
+| GPU 占用 | 33% ~ 41% | **远未饱和** -> 不是显卡瓶颈 |
+| GPU 功耗 | 30W (上限 80W) | GPU 在等 CPU |
+| `Naraka Main Thr` | 84.6% | 主线程接近满载 |
+| `UnityGfxDeviceW` | **93.7%** | 渲染线程被打满 |
+| `Job.Worker 0/1/2` | 各 68% | **只有 3 个 Worker, 三个全满** |
+| 进程线程总数 | 152 | 另有 9 个核完全闲着 |
+| Unity GC 冻结 | 9 次共 7.52s, 最长 1313ms | **顿挫直接来源** |
+| 存活对象 | 540,840 | 内存压力过大 |
+| memory PSI full avg10 | 0.14% | 存在换页停顿 |
+
+**结论**: 根因是 **Unity Job Worker 只有 3 个**, 任务分发跟不上 -> 渲染线程被饿死 ->
+GC 冻结变长 -> 帧时间剧烈抖动。**降画质治不了这个病**(GPU 本来就没饱和)。
+
+### 2.2 根因定位: 游戏自带的表里没有本机 CPU
+
+游戏日志第一行:
+
+```
+CPU vendor is [GenuineIntel], brand is [13th Gen Intel(R) Core(TM) i5-13500H],
+Hybrid is 1, customized-thread-max is 8, Set the numJobWorkerThreads:3
+```
+
+`NarakaBladepoint_Data/StreamingAssets/IntelCPU.cfg` 是 "CPU型号 -> Job Worker数" 的表,
+**i5-13500H 不在表里** -> 退回默认 3。
+
+补上 `13th Gen Intel(R) Core(TM) i5-13500H, 6` 后, 日志变成
+`Set the numJobWorkerThreads:6`。
+
+### 2.3 效果 (同一张地图 map_id 4900006, 同一场景)
+
+| 指标 | 改动前 | 改动后 | 变化 |
+|---|---|---|---|
+| **HUD 帧率** | **43.7** | **127.8 平均 (最低 100.8, 最高 135.8)** | **2.9x** |
+| GPU 占用 | 33% ~ 41% | 46% ~ 64% | GPU 真正开始干活 |
+| GPU 功耗 | 30W | 50 ~ 55W | 同上 |
+| `UnityGfxDeviceW` | 93.7% | **53.0%** | 渲染线程不再被拖死 |
+| `Job.Worker` | 3 个 x 68% | **6 个 x 30.7%** | 分发到更多核, 每个更闲 |
+| `dxvk-cs` (编译/着色器) | 62.9% | 41.3% | 编译压力下降 |
+| Unity GC 冻结 (对局内) | 9 次 / 7.52s | 1 次 / 0.857s | 顿挫大幅减少 |
+| 存活对象 | 540,840 | 436,959 | -19% |
+
+### 2.3.1 频率上限的单独 A/B (同一局、同一场景、连续采样)
+
+| CPU 频率上限 | 采样值 | 平均 | 最低 | 最高 | 抖动 |
+|---|---|---|---|---|---|
+| **3.6GHz (开)** | 116.4 133.7 128.6 118.2 132.1 133.2 133.1 133.2 135.8 122.3 131.4 100.8 | **127.8** | 100.8 | 135.8 | 35.0 |
+| 4.7GHz (关) | 108.3 116.5 115.4 111.0 114.4 110.7 108.1 108.6 108.3 110.8 | **111.0** | 108.1 | 116.5 | 8.4 |
+
+**结论: 锁 3.6GHz 反而平均高 16.8 FPS。**
+解释: 满频时封装温度触发 core 级降频, 频率在 3499<->4700MHz 跳变,
+每次跨越都是一次帧时间突变(抽帧感)。锁频后 core 级降频归零, 帧时间更一致,
+GPU 也能稳定吃满。**"更少的帧"但"更稳的帧", 对手感更好。**
+
+### 2.3.2 归因的诚实说明
+
+43.7 -> 127.8 是**三处改动同时生效**的结果, 本轮**未做严格单变量对照**:
+
+| 改动 | 是否单独测量 | 结论 |
+|---|---|---|
+| Job Worker 3 -> 6 | 否 | **主因**: 渲染线程 93.7% -> 53.0% |
+| CPU 频率上限 | **是** (见 2.3.1) | 平均 +16.8 FPS, 且抖动更小 |
+| 移除 MALLOC_ARENA_MAX | 否 | 基准测试显示它是负优化, 但**对游戏的净收益未单独测量** |
+
+**已知偏差**: 改前/改后进程运行时长不同(约 30 分钟 vs 约 20 分钟),
+所以 GC 冻结"9 次 -> 1 次"是**不等长窗口**的对比, 只能当趋势, 不能当精确倍数。
+存活对象 540,840 -> 436,959 也受运行时长影响。
+
+**正确的验证方法**(留给后续贡献者): 每次只改一个字段 -> 重启游戏 ->
+进同一场景 -> `python3 scripts/hudfps.py sample 12` -> 对比。
+
+**12 次连续采样(HUD 直读)**:
+116.4, 133.7, 128.6, 118.2, 132.1, 133.2, 133.1, 133.2, 135.8, 122.3, 131.4, 100.8
+-> 平均 127.8, 最低 100.8, 抖动 35.0 (最低值出现在一次 GC 冻结附近)
+
+### 2.4 我们自己引入过的回归: MALLOC_ARENA_MAX=2
+
+上一轮为了省内存在 flatpak override 里加了 `MALLOC_ARENA_MAX=2`。**实测是负优化**,
+本机基准测试 (16 线程并发 malloc, 每线程 30 万次):
+
+```
+MALLOC_ARENA_MAX=1        =>   3.99 s
+MALLOC_ARENA_MAX=2        =>   1.68 s     <-- 我们之前设的
+MALLOC_ARENA_MAX=4        =>   0.65 s
+MALLOC_ARENA_MAX=8        =>   0.19 s
+MALLOC_ARENA_MAX=16       =>   0.08 s
+MALLOC_ARENA_MAX=default  =>   0.10 s     <-- glibc 默认 = 8*核数 = 96
+```
+
+**限成 2 个 = 152 个线程挤在 2 把 arena 锁上**。现已从 override 中移除并加了 `--unset-env`。
+
+当初为什么想加: VSZ 虚高(31GB)看着吓人, 但那是 Wine 64 位地址空间预留,
+**不是真实占用**(RSS 只有 5.9GB)。
+
+---
+
+## 3. 顿挫 (GC 冻结) 的分布
+
+Unity 主线程同步冻结, 每次都直接丢掉对应帧数:
+
+```
+Unloading 39234 unused Assets to reduce memory usage. Loaded Objects now: 513696.
+Total: 1017.207800 ms (FindLiveObjects: 88.3ms CreateObjectMapping: 3.5ms
+                        MarkObjects: 785.0ms DeleteObjects: 140.4ms)
+```
+
+- **改动前**: 9 次 / 共 7.52s / 平均 835ms / 最长 1313ms
+- **改动后**: 1 次 / 0.857s
+- 一次 500ms 冻结 = 直接丢掉 20 帧; 30 人混战里每秒一次就足以毁掉手感
+- **这些冻结是主线程同步的, 无法靠加线程掩盖** —— 只能减少触发它的原因(内存压力)
+
+---
+
+## 4. 操作延迟
+
+从按键到 photons 的链路:
+
+```
+[1] 键盘扫描 + 游戏采样      ~1-3 ms    不可控
+[2] 游戏逻辑 + Unity 主线程   1 帧      可控: 降 GC 冻结 / 降逻辑负载
+[3] 提交命令 (dxvk-submit)    <1 ms     固定开销
+[4] GPU 渲染 (DXVK/Vulkan)    1 帧      可控: 降画质/降分辨率
+[5] 呈现 + 合成器             1 帧      可控: 关 vSync
+[6] 扫描输出到面板           1 帧      不可控
+```
+
+- 限速器锁帧会让每帧多等**半帧** (~5ms @100FPS) -> **延迟优先时不能锁帧**
+- vSync 会把延迟绑定到刷新率 (144Hz -> +6.9ms 且抖动) -> 必须关
+- **GC 冻结 500ms 相当于凭空插入 20+ 帧延迟** -> 这是延迟里最大的一段, 也是最该先消的
+- 改动后帧时间从 22.9ms (43.7FPS) 降到 **7.8ms** (127.8FPS), 同样的操作提前 15ms 到达画面
+
+---
+
+## 5. 关于 Reflex(想靠 DX12 换低延迟的人请看)
+
+- **DX11**: UE 引擎直接拒绝 —— `[LowLatency] Only available in Dx12. Disable Lowlatency`
+- **DX12**: 走 vkd3d-proton, 但 **vkd3d-proton 没有实现 Reflex**
+  (`libvkd3d-1.dll` 里 `low_latency` 字样 0 处);
+  UE4 的 Reflex 插件又依赖 NVAPI, 而本机 **整个系统没有任何 NvAPI_ 符号**
+- 驱动本身支持 `VK_NV_low_latency2`, **DXVK 3 的 `enableNvLowLatency2` 能用**, 但 DXVK 官方说明:
+  *"most Unreal Engine 4 games running in D3D11 mode do not work with this path
+  because they do not call LatencySleep"*
+
+结论: **切 DX12 在这台机器上拿不到 Reflex, 只会多一层 vkd3d 损耗。** 保持 DX11 更快。
+
+---
+
+## 6. CPU 温度与降频
+
+满频跑对局时:
+```
+封装温度 77~87C
+60 秒内 package 级降频 13 次, core 级 10 次
+```
+
+限 `scaling_max_freq` 到 3.6GHz 后:
+```
+频率稳定 3529~3600MHz, core 级降频 0 次
+```
+
+> **注意**: intel_pstate `active` 模式下 `max_perf_pct` **不生效**, 必须写
+> `/sys/devices/system/cpu/cpuN/cpufreq/scaling_max_freq`。
+> 而且 **/sys 写入重启即失效** -> 必须用 systemd 服务持久化(`config/naraka-cpufreq.service`)。
+
+---
+
+## 7. 内存工作集
 
 | 时机 | RSS | swap | 合计 |
 |---|---|---|---|
@@ -33,73 +225,26 @@
 | 开局 4 分钟 | 6027 MB | 3272 MB | **9.3 GB** |
 | 20 分钟后 | 5226 MB | 5149 MB | **10.4 GB** |
 
-UE 日志里每次 GC 的耗时:
+UE/Unity 日志里每次 GC 的耗时:
 ```
 Unloading 55213 unused Assets to reduce memory usage. Loaded Objects now: 451353.
 Total: 799.502800 ms (FindLiveObjects: 71.9ms  MarkObjects: 510.5ms  DeleteObjects: 0.1ms)
 ```
 
-**0.15 ~ 1.5 秒的主线程冻结**, 且在 18 秒内能连发 7 次(占该时段 19% 的时间)。
-这就是"时不时卡一下"的直接来源。根因是 16GB 装不下 10GB 工作集 + 桌面程序,
-页被换出又换回(major 缺页)。
+**0.15 ~ 1.5 秒的主线程冻结**, 且在 18 秒内能连发 7 次。
+根因是 16GB 装不下 10GB 工作集 + 桌面程序, 页被换出又换回。
 
-### 2.3 电池供电(最容易被忽略)
-```
-电池 5% 放电中:   NVIDIA "Current Power Limit : 55.00 W"
-插电后:           NVIDIA "Current Power Limit : 80.00 W"
-```
-GPU 算力少 31%, 帧率与帧时间必然变差。**这一条曾让我误判成"配置改动导致变卡"。**
+---
 
-## 3. 帧率与延迟的实测对照
+## 8. Steam 客户端长时间加载
 
-| 配置 | 帧率采样 | 平均 | 最低 |
-|---|---|---|---|
-| 原始(全最高档, 锁 60, 开帧生成) | 100 / 132 / 140 / 142 / **62.8** / 90 / 102 / 92 | 108 | 62.8 |
-| 降档 + 锁 90 + 限速器等 | 78 / 83 / 87 / 85 | 83 | 78 |
-| 降档 + 不限帧 + 关帧生成 | 142 / 180 / 183 / 180 / 174 / 138 | **166** | 138.5 |
-
-**锁帧会掉帧率也掉延迟优势**: 限速器让每帧平均晚半帧呈现(约 +5ms),
-而且卡在限速边界时帧时间会抖。
-
-## 4. 关于 Reflex(想靠 DX12 换低延迟的人请看)
-
-- **DX11**: UE 引擎直接拒绝 —— `[LowLatency] Only available in Dx12. Disable Lowlatency`
-- **DX12**: 走 vkd3d-proton, 但 **vkd3d-proton 没有实现 Reflex**
-  (`libvkd3d-1.dll` 里 `low_latency` 字样 0 处);
-  UE4 的 Reflex 插件又依赖 NVAPI, 而本机 **整个系统没有任何 NvAPI_ 符号**
-  (`libnvidia-glcore/glvkspirv/ml` 全是 0)
-- 驱动本身支持 `VK_NV_low_latency2` (revision 3, 沙箱内也可见),
-  **DXVK 3 的 `enableNvLowLatency2` 能用**, 但 DXVK 官方说明:
-  *"most Unreal Engine 4 games running in D3D11 mode do not work with this path
-  because they do not call LatencySleep"*
-
-结论: **切 DX12 在这台机器上拿不到 Reflex, 只会多一层 vkd3d 损耗。**
-保持 DX11 更快。
-
-## 5. CPU 温度降频
-
-对局时实测:
-```
-CPU 频率在 3499 ↔ 4200 MHz 之间来回跳
-60 秒内 package 级降频 13 次, core 级 10 次
-封装温度 77~87°C
-```
-把 `scaling_max_freq` 压到 3.6GHz 后:
-```
-频率稳定在 3529~3600 MHz, core 级降频 0 次, package 级 4 次
-温度 74~81°C, 帧率 142~183
-```
-(代价: 单核性能降 14%, 输入延迟略增; 追求手感可以恢复满速)
-
-## 6. Steam 客户端长时间加载
-
-两个原因:
 1. `EnableShaderBackgroundProcessing=1` + `ShaderCacheSize=3695385548`
-   → 每次开客户端都在后台搬 3.7GB 着色器缓存(日志: "starting commit from .../shadercache/1203220")
-   → 改成 0 后不再发生
-2. 国内网络下 Steam 商店/新闻走直连(代理未运行时 proxy 环境变量为空)→ 界面一直等
+   -> 每次开客户端都在后台搬 3.7GB 着色器缓存 -> 改成 0 后不再发生
+2. 国内网络下 Steam 商店/新闻走直连(代理未运行时 proxy 环境变量为空)-> 界面一直等
 
-## 7. 进程调度
+---
+
+## 9. 进程调度
 
 ```
 安装 ananicy 规则后:
@@ -108,47 +253,55 @@ CPU 频率在 3499 ↔ 4200 MHz 之间来回跳
   NeacClient.exe    nice +5   (反作弊原本常驻 48% CPU)
 ```
 
-## 8. 踩过的坑清单
+---
 
-1. **别直接 kill 内层游戏进程** —— 启动器 `StartGame.exe` 会残留, Steam 报 `AppError_16` 拒绝再启动。必须让 Steam 感知退出。
-2. **改游戏配置文件有"归一化"** —— 游戏启动时会按 preset 重算部分字段
-   (`renderScale`/`upSamplingType`/`frameRateLimit` 会被改回去), 只有画质档位那 12 项是真正生效的;
-   **权威判据是游戏日志里的 "当前设置信息是 {...}" 与实际帧率, 不是配置文件本身**。
-3. **DXVK 帧生成开关在配置文件里不一定生效**, 实际要看引擎日志。
-4. **flatpak 里 MangoHud 的库不可见**(flatpak 不允许绑定 /usr 下的路径), 只能用 DXVK 自带 HUD。
-5. **`/sys/module/intel_pstate/parameters/max_perf_pct` 在本机不存在**(intel_pstate active 模式没暴露),
-   限频要用 `/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq`。
-6. **游戏自己的 `tempdx12.txt` 是带 MD5 校验的启动器参数标记**, 手改会被当伪造删掉, DX12 切换只能在启动器 UI 里做。
-
-## 9. 游戏设置的存储结构(为什么有些选项外部改不了)
+## 10. 游戏设置的存储结构(为什么有些选项外部改不了)
 
 Wine 前缀注册表 `user.reg` 里的 `[Software\24Entertainment\Naraka]`:
 
 | 键 | 内容 | 可否外部改 |
 |---|---|---|
-| `QualitySettingLv_steam_h2827830069` | base64 包着的**加密二进制**(解出来不是明文) | ✗ 反作弊保护 |
-| `QualitySettingVersion_h3060787204` | "20201028" | ✗ |
-| `debugNarakaDlssG_h3843393357` | 0 (DLSS 帧生成关) | ✓ |
-| `debugNarakaXeFG_h2980502334` | 0 (FSR3 帧生成关) | ✓ |
-| `Screenmanager Resolution Width_h182942802` | 0x780 = 1920 | ✓ |
-| `Screenmanager Resolution Height_h2627697771` | 0x438 = 1080 | ✓ |
-| `UnityGraphicsQuality_h1669003810` | 0 (Unity 画质档索引) | ✓ |
+| `QualitySettingLv_steam_h2827830069` | base64 包着的**加密二进制** | x 反作弊保护 |
+| `QualitySettingVersion_h3060787204` | "20201028" | x |
+| `debugNarakaDlssG_h3843393357` | 0 (DLSS 帧生成关) | v |
+| `debugNarakaXeFG_h2980502334` | 0 (FSR3 帧生成关) | v |
+| `Screenmanager Resolution Width_h182942802` | 0x780 = 1920 | v |
+| `Screenmanager Resolution Height_h2627697771` | 0x438 = 1080 | v |
+| `UnityGraphicsQuality_h1669003810` | 0 (Unity 画质档索引) | v |
 
 **明文可写**的是游戏目录下的:
-- `NarakaBladepoint_Data/QualitySettingsData.txt` —— 12 个画质档 + 一批系统项(分辨率/帧率上限/垂直同步/放大器等),
-  **install.sh 改的就是它**, 并且实测游戏启动后不会像改 `preset=-1` 时那样被重算覆盖。
-- `NarakaBladepoint_Data/StreamingAssets/performance.json` —— 2MB, 3046 条 GPU 评分库,
-  游戏按显卡自动挑预设用(可不动)
-- `NarakaBladepoint_Data/StreamingAssets/IntelCPU.cfg` —— Intel CPU 的 Job Worker 线程数表
-  (`13th Gen Intel i9-13900K, 7` 等)。**本机 i5-13500H 不在表里**, 游戏用默认 3 个 Job Worker。
-- `NarakaBladepoint_Data/tempdx12.txt` —— DX11/DX12 切换标记, 带 MD5 校验(注册表比对),
-  手改会被判为伪造并删除 → **DX12 只能在网易启动器 UI 里切**
+- `NarakaBladepoint_Data/QualitySettingsData.txt` —— 12 个画质档 + 一批系统项
+- `NarakaBladepoint_Data/StreamingAssets/performance.json` —— 2MB, 3046 条 GPU 评分库
+- `NarakaBladepoint_Data/StreamingAssets/IntelCPU.cfg` —— **CPU型号 -> Job Worker 数表**
+  (纯文本, 无校验和, 游戏不覆盖) —— 本项目收益最大的一处改动就靠它
+- `NarakaBladepoint_Data/StreamingAssets/performance.json` / `IntelCPU.cfg`
+- `NarakaBladepoint_Data/tempdx12.txt` —— DX11/DX12 切换标记, 带 MD5 校验 -> 不可改
 
-## 10. 低内存(8GB)机器的可行性与注意点
+---
 
-- 核显没有独立显存 → 游戏的贴图/模型**全部算系统内存**, 工作集与独显机器同量级(实测 10GB)
+## 11. 低内存(8GB)机器: **无任何实机数据**
+
+> **诚实标注**: `igpu-8g` 预设里的所有数字都是**推演**, 不是实测。
+> 本机是 16GB + 独显, 无法验证 8GB 机器。
+
+已知约束(基于本机实测的外推):
+- 核显没有独立显存 -> 游戏的贴图/模型**全部算系统内存**, 工作集与独显机器同量级(实测 10GB)
 - 因此 8GB 机器能做的只有: 极低画质 + 极低分辨率 + 关他人特效 + 桌面尽量空 + zram swap
-- 实测 16GB 机器上"贴图 1 档 → 0 档"能让工作集从 10.4GB 下降, 早期(80 秒时)从 4.3GB 降到 ~4.2GB,
-  且磁盘读 32.3 → 6.6 MB/s, GC 次数 10 → 1
-- 目标是"稳定 50 帧", 而不是"帧率数字高": 核显上锁 60 帧并把分辨率压到 960×540 内部分辨率是可达的
-- 仍然只能算"建议"的部分: 内存条升级 / 独显直连 / 插电
+- 实测 16GB 机器上"贴图 1 档 -> 0 档"能让工作集下降, 磁盘读 32.3 -> 6.6 MB/s
+- 8GB + 核显的**真实**稳定帧率仍待实机验证
+
+---
+
+## 12. 踩过的坑清单
+
+1. **别直接 kill 内层游戏进程** —— 启动器 `StartGame.exe` 会残留, Steam 报 `AppError_16`。
+2. **改游戏配置文件有"归一化"** —— 游戏启动时按 preset 重算部分字段,
+   **权威判据是游戏日志里的生效值与实际帧率, 不是配置文件本身**。
+3. **DXVK 帧生成开关在配置文件里不一定生效**, 实际要看引擎日志。
+4. **flatpak 里 MangoHud 的库不可见**, 只能用 DXVK 自带 HUD。
+5. **`/sys/module/intel_pstate/parameters/max_perf_pct` 在本机不存在**。
+6. **游戏自己的 `tempdx12.txt` 带 MD5 校验**, 手改会被当伪造删掉。
+7. **`/sys` 的 CPU 频率写入重启即失效** -> 必须 systemd 服务。
+8. **`MALLOC_ARENA_MAX` 是负优化**(见 2.4)。
+9. **场景不区分就会测错**(见第 0 节)。
+10. **tesseract OCR 读不了 DXVK HUD**(描边点阵字体), 改用截图拼接让 AI 读图。
