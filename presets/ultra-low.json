@@ -1,0 +1,35 @@
+{
+  "_comment": "8GB 轻薄本 / 集显也能跑的极限档。内部渲染分辨率压到 50%, 所有特效归零, 锁 60 帧降低发热与功耗, 显存/内存占用最小",
+  "preset": -1,
+  "quality": {
+    "m_modelQualityLevel": 0,
+    "m_tessellationQualityLevel": 0,
+    "m_visualEffectsQualityLevel": 0,
+    "m_textureQualityLevel": 0,
+    "m_shadowQualityLevel": 0,
+    "m_volumetricLightLevel": 0,
+    "m_cloudQualityLevel": 0,
+    "m_aoLevel": 0,
+    "m_SSRLevel": 0,
+    "m_AALevel": 0,
+    "m_PostProcessingLevel": 0,
+    "m_LightingQualityLevel": 0
+  },
+  "system": {
+    "renderScale": 0.5,
+    "upSamplingType": 1,
+    "aaMode": 0,
+    "frameRateLimit": 60,
+    "vSyncCount": 0,
+    "reflexMode": 0,
+    "enableDlssG": false,
+    "enableDlssNR": false,
+    "motionBlurEnabled": false,
+    "raytracingEnabled": false
+  },
+  "dxvk": {
+    "dxvk.maxFrameRate": 60,
+    "dxvk.hideIntegratedGraphics": 1,
+    "dxvk.numCompilerThreads": 2
+  }
+}

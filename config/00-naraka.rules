@@ -1,0 +1,5 @@
+# 永劫无间 (Naraka: Bladepoint) - ananicy-cpp 规则
+# 游戏主进程与启动器拿到最高调度优先级, 反作弊扫描让位给游戏
+{"name": "NarakaBladepoint.exe", "nice": -20, "ioclass": "best-effort", "ionice": 0, "oom_score_adj": -500}
+{"name": "StartGame.exe", "nice": -20, "ioclass": "best-effort", "ionice": 0, "oom_score_adj": -500}
+{"name": "NeacClient.exe", "nice": 5, "ioclass": "idle", "ionice": 7}

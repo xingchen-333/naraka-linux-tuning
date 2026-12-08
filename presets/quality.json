@@ -1,0 +1,34 @@
+{
+  "_comment": "32GB / 高配独显。保留较高画质, 不锁帧换最高帧率, 适合不在乎延迟的场景",
+  "preset": -1,
+  "quality": {
+    "m_modelQualityLevel": 2,
+    "m_tessellationQualityLevel": 1,
+    "m_visualEffectsQualityLevel": 1,
+    "m_textureQualityLevel": 1,
+    "m_shadowQualityLevel": 1,
+    "m_volumetricLightLevel": 1,
+    "m_cloudQualityLevel": 1,
+    "m_aoLevel": 1,
+    "m_SSRLevel": 1,
+    "m_AALevel": 1,
+    "m_PostProcessingLevel": 1,
+    "m_LightingQualityLevel": 1
+  },
+  "system": {
+    "renderScale": 0.75,
+    "upSamplingType": 1,
+    "aaMode": 2,
+    "frameRateLimit": -1,
+    "vSyncCount": 0,
+    "reflexMode": 0,
+    "enableDlssG": false,
+    "enableDlssNR": true,
+    "motionBlurEnabled": false,
+    "raytracingEnabled": false
+  },
+  "dxvk": {
+    "dxvk.hideIntegratedGraphics": 1,
+    "dxvk.numCompilerThreads": 4
+  }
+}

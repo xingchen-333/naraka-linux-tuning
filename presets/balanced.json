@@ -1,0 +1,34 @@
+{
+  "_comment": "16GB 主流独显(如 RTX 4050 笔记本)。特效压到最低档但保留模型/纹理/阴影 1 档; 默认不限帧(锁帧会让每帧多等半帧, 延迟更高); 若更看重帧时间恒定与散热, 把 frameRateLimit 和 dxvk.maxFrameRate 改成 90",
+  "preset": -1,
+  "quality": {
+    "m_modelQualityLevel": 1,
+    "m_tessellationQualityLevel": 1,
+    "m_visualEffectsQualityLevel": 0,
+    "m_textureQualityLevel": 1,
+    "m_shadowQualityLevel": 1,
+    "m_volumetricLightLevel": 0,
+    "m_cloudQualityLevel": 1,
+    "m_aoLevel": 1,
+    "m_SSRLevel": 1,
+    "m_AALevel": 1,
+    "m_PostProcessingLevel": 1,
+    "m_LightingQualityLevel": 0
+  },
+  "system": {
+    "renderScale": 0.6667,
+    "upSamplingType": 1,
+    "aaMode": 2,
+    "frameRateLimit": -1,
+    "vSyncCount": 0,
+    "reflexMode": 0,
+    "enableDlssG": false,
+    "enableDlssNR": true,
+    "motionBlurEnabled": false,
+    "raytracingEnabled": false
+  },
+  "dxvk": {
+    "dxvk.hideIntegratedGraphics": 1,
+    "dxvk.numCompilerThreads": 4
+  }
+}
