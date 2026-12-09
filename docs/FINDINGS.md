@@ -1241,6 +1241,70 @@ TRUSTED_GATEWAY_MACS="" -> guard 判定 deny -> 代理不启动
 
 
 
+### 13.20 证据可复核性: 哪些结论现在还能验证
+
+> 这一节是**诚信声明**。仓库里有很多数字, 但它们的证据**未必都还能复核**。
+> 后续贡献者应该知道哪些能自己验证, 哪些只能引用本文档记录的当时数值。
+
+#### 关键机制: `Player.log` 每次启动会覆盖
+
+Unity 的 `Player.log` 在每次游戏启动时**被截断重写**, 不是追加。
+所以任何来自日志的证据, **只在那次会话的日志还存在时可复核**。
+
+当前日志(卡在 logo 的这次会话)只有 200 行, 而测量 43.7 / 127.8 / 111.0 FPS
+的那些会话日志**已被覆盖**。
+
+#### A 类: 现在仍可随时复核(系统状态, 不依赖游戏会话)
+
+| 结论 | 复核命令 |
+|---|---|
+| zram 用 lz4 | `cat /sys/block/zram0/comp_algorithm` |
+| swap 优先级 100 | `swapon --show` |
+| CPU 频率上限 3.6GHz | `cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq` |
+| C3 唤醒延迟 1048 us | `cat /sys/devices/system/cpu/cpu0/cpuidle/state3/latency` |
+| 端口 39993 不通 | `timeout 5 bash -c 'exec 3<>/dev/tcp/61.167.16.147/39993'` |
+| `boot.config` 存在且可改 | `cat <游戏目录>/NarakaBladepoint_Data/boot.config` |
+| `IntelCPU.cfg` 含本机型号 | `grep 13500H <...>/StreamingAssets/IntelCPU.cfg` |
+| `performance.json` 游戏不读 | `stat -c %y <...>/performance.json`(atime 停在安装时) |
+
+#### B 类: 仅在游戏运行时可复核
+
+| 结论 | 复核命令 |
+|---|---|
+| 匿名内存占比 | `awk '/^Anonymous:/{a=$2}/^Rss:/{r=$2}END{print a*100/r"%"}' /proc/$PID/smaps_rollup` |
+| 线程阻塞点分布 | `for t in /proc/$PID/task/*; do cat $t/wchan; done \| sort \| uniq -c` |
+| 96.6% 匿名占比 | 同上 —— **注意这个比例随场景变化**: 卡在 logo 时实测是 90.3% |
+
+> **修正一处**: 13.12 记录的"匿名 96.6%" 是**大厅加载完**时的数值。
+> 卡在 logo(对象数仅 29092)时实测是 **90.3%**。
+> 比例本身不是常数, 取决于当时加载了多少对象。**绝对量(8.1 GB)才是关键。**
+
+#### C 类: 已无法复核(来自被覆盖的日志)
+
+以下数字只能引用本文档记录的当时数值, **无法重新验证**:
+
+| 数字 | 当时的证据来源 |
+|---|---|
+| 43.7 / 127.8 / 111.0 FPS | DXVK HUD 截图 + OCR/读图(截图未入库) |
+| GC 24 次 / 中位 293ms / 最大 829ms | `Player.log` 的 `Total:` 行 |
+| MarkObjects 531ms | `Player.log` 的 `MarkObjects:` 行 |
+| 存活对象 42 万 | `Player.log` 的 `Loaded Objects now:` 行 |
+| 9 次 GC 共 7.52 s(改动前) | 同上 |
+
+> **这些不是"没验证过", 而是"验证过但证据已灭失"。**
+> 想重新验证需要: 开代理 -> 进对局 -> 重新采样。
+
+#### 给后续贡献者的建议
+
+1. **采样后立刻把 `Player.log` 备份出来**:
+   ```bash
+   cp "$LOG" "/tmp/Player.$(date +%Y%m%d-%H%M%S).log"
+   ```
+   否则下次启动就覆盖了。
+2. **HUD 截图也要留档**(目前 43.7 / 127.8 的截图未入库)
+3. 引用本文档数字时, 注意区分 A/B/C 三类
+
+
 ## 内存削减: craft-anything 的完整成果与最终边界
 
 这一节把 13.11~13.17 的结论合成一份可执行的最终答案。
