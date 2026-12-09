@@ -164,11 +164,32 @@ def wait_battle(timeout=900, scenes=SCENES):
     return None, None
 
 
+INTEL = os.path.join(GAME_DIR, "NarakaBladepoint_Data/StreamingAssets/IntelCPU.cfg")
+CPU_TAG = "13th Gen Intel(R) Core(TM) i5-13500H"
+
+
+def set_intel_workers(n):
+    """改 IntelCPU.cfg 里本机 CPU 的 Job Worker 数。"""
+    lines = [l for l in open(INTEL, encoding="utf-8").read().splitlines()
+             if not l.startswith(CPU_TAG)]
+    lines.append(CPU_TAG + ", " + str(n))
+    open(INTEL, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+    return n
+
+
 def run_arm(kv, note, settle=150, samples=8):
     print("\n=== 臂: %s   (%s) ===" % (kv, note), flush=True)
     d = read_boot()
     if kv == "__baseline__":
         print("[arm] 基线臂: 不改任何键(用于测噪声底噪)", flush=True)
+    elif kv.startswith("intelworkers="):
+        n = set_intel_workers(kv.split("=", 1)[1])
+        print("[arm] IntelCPU.cfg 本机型号 -> Job Workers=%s" % n, flush=True)
+    elif kv.startswith("threadmax="):
+        n = kv.split("=", 1)[1]
+        d["customized-thread-max"] = n
+        write_boot(d)
+        print("[arm] boot.config customized-thread-max=%s" % n, flush=True)
     else:
         key, val = kv.split("=", 1)
         d[key] = val
@@ -198,7 +219,9 @@ def run_arm(kv, note, settle=150, samples=8):
         rec["montage"] = "docs/evidence/keyab-%s.png" % key
     # 立刻恢复
     shutil.copy2(BOOT + ".key-ab-orig", BOOT)
-    print("[arm] boot.config 已恢复", flush=True)
+    if os.path.exists(INTEL + ".key-ab-orig"):
+        shutil.copy2(INTEL + ".key-ab-orig", INTEL)
+    print("[arm] boot.config / IntelCPU.cfg 已恢复", flush=True)
     return rec
 
 
@@ -226,7 +249,8 @@ def main():
         return
     install_traps()
     shutil.copy2(BOOT, BOOT + ".key-ab-orig")
-    print("[setup] 原始 boot.config 已备份", flush=True)
+    shutil.copy2(INTEL, INTEL + ".key-ab-orig")
+    print("[setup] 原始 boot.config / IntelCPU.cfg 已备份", flush=True)
     results = []
     for kv, note in picks:
         try:
