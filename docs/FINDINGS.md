@@ -1068,6 +1068,90 @@ ss -tlnp | grep 7890
 > 这次差点把它当成内存问题去查 —— 如果按内存方向查会完全跑偏。
 
 
+### 13.18 卡在 logo 的精确诊断: 线程阻塞点 + 端口 39993
+
+13.17 只判断出"是网络", 这一节给出**线程级的精确证据**。
+
+#### 线程阻塞点统计(131 个线程)
+
+```
+ 28 个线程  ntsync_schedule.isra.0   Naraka Main Thr
+ 23 个线程  __futex_wait             Naraka Main Thr
+ 16 个线程  ntsync_schedule.isra.0   Background Job.
+ 11 个线程  ntsync_schedule.isra.0   AssetGarbageCol
+  4 个线程  ntsync_schedule.isra.0   Loading.AsyncRe
+  3 个线程  do_sys_poll              Naraka Main Thr   <-- 等网络
+```
+
+**`ntsync_schedule`** 是 Wine 的同步原语(ntsync), 线程在这里等一个信号。
+**`do_sys_poll`** 是在等文件/网络描述符就绪。
+
+组合起来: **主线程在等一个永远不会到来的网络响应**。
+
+#### 端口连通性实测
+
+```
+42.186.211.161 :39993  不通        <-- k8sapp.d90.leihuo.netease.com
+42.186.211.161 :443    不通
+61.167.16.147  :39993  不通
+61.167.16.147  :443    可连
+```
+
+**端口 39993 是关键阻塞点** —— 游戏日志里的原始报错正是它:
+```
+Curl error 7: Failed to connect to k8sapp.d90.leihuo.netease.com port 39993: Timed out
+```
+
+连接状态里有 4 个 `CLOSE-WAIT` 挂在网易 IP 上: 连接建立了, 但对端已关闭,
+客户端在等一个永远不会来的响应 -> 这就是 `ntsync_schedule` 一直等的原因。
+
+#### 根因链(完整)
+
+```
+TRUSTED_GATEWAY_MACS=""  (可信清单为空)
+        ↓
+awcloud-guard.sh 判定 deny
+        ↓
+awcloud 的 autostart 服务启动失败 (exit 1)
+        ↓
+代理未监听 127.0.0.1:7890
+        ↓
+游戏连不上 k8sapp.d90.leihuo.netease.com:39993
+        ↓
+主线程阻塞在 ntsync_schedule, CPU delta=0, GPU 空转 96%
+        ↓
+卡在 logo_scene 不进大厅
+```
+
+#### 判定方法(可复用)
+
+**"卡住"先看 CPU delta**:
+
+```bash
+A=$(awk '{print $14+$15}' /proc/$PID/stat); sleep 5
+B=$(awk '{print $14+$15}' /proc/$PID/stat)
+echo $((B-A))    # 0 = 在等外部资源, 不是在算东西
+```
+
+再看**线程阻塞点分布**:
+
+```bash
+for t in /proc/$PID/task/*; do
+  echo "$(awk '{print $3}' $t/stat)|$(cat $t/wchan 2>/dev/null)"
+done | sort | uniq -c | sort -rn
+```
+
+- 大量 `ntsync_schedule` / `__futex_wait` + 少量 `do_sys_poll` = **等网络**
+- 大量 `do_swap_page` / 直接回收 = **等内存**(那是 13.2 的情况)
+
+#### 处置
+
+代理守卫是用户自己的安全机制(不在不可信网络上自动开代理), **不应绕过**。
+需要用户决定:
+- 把当前网络加入可信清单(`awcloud-guard.sh trust`), 或
+- 手动启动一次代理
+
+
 ## 内存削减: craft-anything 的完整成果与最终边界
 
 这一节把 13.11~13.17 的结论合成一份可执行的最终答案。
