@@ -36,8 +36,27 @@ MONTAGE = "/tmp/naraka_hud_montage.png"
 SHOT = "/tmp/naraka_hud.png"
 
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
 def capture(path=SHOT):
-    subprocess.run(["spectacle", "-b", "-n", "-o", path],
+    """抓游戏画面。
+
+    优先走 **X11 XGetImage 直取 Gamescope 里的游戏窗口**:
+      - 不会被 KWin 上叠加的窗口(例如 IDE)遮挡
+      - 不会因为"当前活动窗口"不是游戏而抓错东西
+        (2026-12-09 实测: spectacle 不带 -f 抓的是**活动窗口**,
+         结果 12 张里 11 张裁到了 IDE 窗口而不是游戏)
+    退路: spectacle 全屏截图, **必须带 -f**。
+    """
+    if os.path.exists(path):
+        os.remove(path)
+    r = subprocess.run(
+        [sys.executable, os.path.join(HERE, "xclick.py"), "capture", "--out", path],
+        capture_output=True, text=True, timeout=90)
+    if r.returncode == 0 and os.path.exists(path) and os.path.getsize(path) > 10000:
+        return path
+    subprocess.run(["spectacle", "-b", "-n", "-f", "-o", path],
                    capture_output=True, timeout=45)
     return path if os.path.exists(path) else None
 
@@ -100,11 +119,42 @@ def gpu_sample():
         return "n/a"
 
 
-def sample(n=10, interval=2.0, keep_raw=False):
+def kwin_hide_ide(hide=True):
+    """用 KWin 脚本把 IDE 窗口最小化/恢复。
+
+    为什么需要: 采样要的是**游戏画面**。IDE 窗口叠在游戏上会挡住右半屏
+    (包括"开始游戏"按钮和部分 HUD 之外的画面)。
+    KWin 的 /Scripting 接口是窗口管理操作, **不注入输入事件**,
+    因此不需要 Plasma 的"控制输入设备"授权。
+    """
+    js = (
+        "var want=%s;var hits=[];var ws=workspace.windowList();"
+        "for(var i=0;i<ws.length;i++){var w=ws[i];var c=(w.caption||'').toString();"
+        "if(c.indexOf('MiniMax Code')>=0||c.indexOf('MCode')>=0){w.minimized=want;hits.push(c);}}"
+        "print('[kwin] want='+want+' hits='+hits.join('|'));"
+    ) % ("true" if hide else "false")
+    path = "/tmp/naraka_kwin_%s.js" % ("hide" if hide else "show")
+    with open(path, "w") as f:
+        f.write(js)
+    subprocess.run(["qdbus6", "org.kde.KWin", "/Scripting",
+                    "org.kde.kwin.Scripting.loadScript", path],
+                   capture_output=True, timeout=20)
+    subprocess.run(["qdbus6", "org.kde.KWin", "/Scripting",
+                    "org.kde.kwin.Scripting.start"],
+                   capture_output=True, timeout=20)
+    time.sleep(1.5)
+
+
+def sample(n=10, interval=2.0, keep_raw=False, hide_ide=True):
     from PIL import Image
     if os.path.isdir(OUTDIR):
         shutil.rmtree(OUTDIR)
     os.makedirs(OUTDIR)
+    if hide_ide:
+        try:
+            kwin_hide_ide(True)
+        except Exception as e:
+            print("  (隐藏 IDE 失败, 继续: %s)" % e)
     crops = []
     meta = []
     for i in range(n):
@@ -143,6 +193,11 @@ def sample(n=10, interval=2.0, keep_raw=False):
         y += c.height + 4
     canvas = canvas.resize((canvas.width * 3, canvas.height * 3), Image.LANCZOS)
     canvas.save(MONTAGE)
+    if hide_ide:
+        try:
+            kwin_hide_ide(False)
+        except Exception:
+            pass
     print()
     print("拼接图已生成: %s  (%d 个样本)" % (MONTAGE, len(crops)))
     print("请由 AI 代理**直接读这张图**读出每行 FPS 数字。")

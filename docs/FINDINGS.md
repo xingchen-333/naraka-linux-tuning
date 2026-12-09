@@ -993,7 +993,23 @@ Unity 官方键(有公开文档):
 
 **96.6% 的匿名内存是 Unity 运行时对象, 由关卡/角色/资源决定, 外部配置动不了。**
 
-### 13.17 游戏卡在 logo 不进大厅: 是网络, 不是内存
+### 13.17 游戏卡在 logo 不进大厅: 当时的判断(网络) —— **2026-12-09 修正: 归因未定**
+
+> ⚠️ **2026-12-09 修正(是"未定", 不是"撤回")**
+>
+> 本节当时判定「卡住 = 网络阻塞, 必须开代理才能进游戏」。逐条核对:
+>
+> - ❌ **被证伪**: 「代理是进入大厅的必要条件」。同一进程在 AWCloud 未运行、7890 无监听时
+>   自行进了 `scene_hall`(13.21.1 事实 2)。
+> - ⚠️ **未证实也未证伪**: 「卡住的根因是网络」。`Curl error 7 … port 39993: Timed out`
+>   仍紧挨在日志停更处, 但**没有做区分实验**, 不能断定它是原因, 还是同时发生的独立现象。
+> - ⚠️ **观察(混淆未排除)**: 停住的位置是**公告页 / Logo 页**, 它们需要输入或自动前进。
+>   曾观察到"屏幕灭时卡 75 分钟 vs 屏幕亮时 7 分钟自行进大厅", 但**只有 n=2**,
+>   且两次**同时**变了屏幕/焦点/网络三个变量 —— **不能断言"熄屏导致自动前进停摆"**。
+>
+> 所以现在正确的表述是: **归因未定, 有三条竞争解释**(等网络 / 等 UI 输入 / 熄屏导致计时停摆)。
+> 本节保留原始观察与推理 —— **「CPU delta=0 说明在等外部资源」这个判据仍然有效** ——
+> 但「代理是进入大厅的必要条件」不可再引用, 「根因是网络」同样不能当结论用。
 
 > 排查时游戏卡在 `logo_scene` 整整 4 分钟, 对象数/内存/显存全部冻结。
 > **必须区分这种"卡死"与"内存不足导致的卡顿"** —— 症状相似, 根因完全不同。
@@ -1018,14 +1034,14 @@ GPU:     96% 占用 @ 80W / 2385 MHz           <-- 显卡在空转渲染
 **CPU delta=0 + GPU 满载 = 主线程阻塞在等待, 显卡还在空转。**
 这与内存不足的表现完全不同:
 
-| 症状 | 内存不足(换页) | 网络阻塞(本次) |
+| 症状 | 内存不足(换页) | 等待外部资源(当时误判为网络) |
 |---|---|---|
 | CPU | **系统态高**(解压/换页) | **delta 0**(完全不动) |
 | GPU | 正常 | **满载空转** |
 | 内存 | RSS 持续变化 | **完全冻结** |
 | 日志 | 持续有 GC 事件 | **mtime 不更新** |
 
-#### 根因: 游戏服务器连不上
+#### 当时的根因判断(已撤回): 游戏服务器连不上
 
 ```
 k8sapp.d90.leihuo.netease.com   HTTP:000 (连接失败)
@@ -1044,9 +1060,13 @@ Curl error 7: Failed to connect to k8sapp.d90.leihuo.netease.com port 39993: Tim
 网络连接状态里有多个 `CLOSE-WAIT` 挂在网易 IP 上,
 说明游戏建立了连接但对端已关闭, 客户端在等一个永远不会来的响应。
 
-#### 解法
+#### 当时的解法(其中"代理必需"已证伪)
 
-游戏需要**代理**才能完成启动握手:
+当时认为游戏需要**代理**才能完成启动握手:
+
+> ❌ **2026-12-09 实测证伪**: 没有代理, 游戏照样自己进了大厅(13.21.1 事实 2)。
+> 下面这套「开代理 → 重启游戏」**不是进入大厅的必要条件**。
+> 但「39993 不通」本身仍是事实, 它在卡住里扮演什么角色**未定**。
 
 ```bash
 # 1) 开启代理客户端(监听 127.0.0.1:7890)
@@ -1068,7 +1088,7 @@ ss -tlnp | grep 7890
 > 这次差点把它当成内存问题去查 —— 如果按内存方向查会完全跑偏。
 
 
-### 13.18 卡在 logo 的精确诊断: 线程阻塞点 + 端口 39993
+### 13.18 卡在 logo 的精确诊断: 线程阻塞点 + 端口 39993 (方法有效, 归因已撤回)
 
 13.17 只判断出"是网络", 这一节给出**线程级的精确证据**。
 
@@ -1105,7 +1125,12 @@ Curl error 7: Failed to connect to k8sapp.d90.leihuo.netease.com port 39993: Tim
 连接状态里有 4 个 `CLOSE-WAIT` 挂在网易 IP 上: 连接建立了, 但对端已关闭,
 客户端在等一个永远不会来的响应 -> 这就是 `ntsync_schedule` 一直等的原因。
 
-#### 根因链(完整)
+#### 当时的根因链(未证实)
+
+> ⚠️ 这条链**没有被证实, 也没有被证伪**。
+> 已验证的事实只有: **端口 39993 从本机确实不通**。
+> 而「代理未启动 → 连不上 39993 → 卡在 logo」这一段缺少区分实验;
+> 同时还有两条竞争解释(等 UI 输入 / 熄屏导致自动前进停摆), 见 13.21.1。
 
 ```
 TRUSTED_GATEWAY_MACS=""  (可信清单为空)
@@ -1215,7 +1240,10 @@ TRUSTED_GATEWAY_MACS="" -> guard 判定 deny -> 代理不启动
 卡在 logo_scene
 ```
 
-**处置**: 代理是必需的, 且代理守卫(用户自己的安全机制)需要用户决定是否放行当前网络。
+**处置(当时)**: 代理是必需的, 且代理守卫(用户自己的安全机制)需要用户决定是否放行当前网络。
+
+> ⚠️ **2026-12-09 更正**: 「代理是必需的」这一条**不成立**(13.21.1 事实 2)。
+> 代理守卫**依然不该被绕过** —— 那是用户自己的安全边界, 与游戏能不能进大厅是两回事。
 
 #### 补充: 改 DNS / hosts 绕不过去(已排除)
 
@@ -1236,7 +1264,9 @@ TRUSTED_GATEWAY_MACS="" -> guard 判定 deny -> 代理不启动
 
 **只有一个 IP, 且两个端口都不通** -> 改 DNS / hosts 绕不过去。
 
-> **代理是唯一路径**, 没有替代方案。
+> **代理是通往端口 39993 的唯一路径**, 没有替代方案。
+>
+> ⚠️ **但这不等于「游戏需要代理才能进大厅」** —— 2026-12-09 已证伪这一条, 见 13.21.1。
 
 
 
@@ -1327,6 +1357,286 @@ GPU: NVIDIA GeForce RTX 4050 Laptop GPU
 3. 引用本文档数字时, 注意区分 A/B/C 三类
 
 
+### 13.21 二进制级取证 (rea) + 大厅新基线 + 归因复核
+
+> 这一节是 2026-12-09 夜里的产出。三件事:
+> (a) 复核 **"卡 logo = 网络阻塞"** 的归因: 其中"代理是进入大厅的必要条件"**被证伪**, 根因**仍未定**;
+> (b) 引入 **rea (morluto/rea)** 做二进制级取证, 把"配置到底有没有被读"从日志推断升级为看代码;
+> (c) 拿到**大厅场景**的帧率基线, 并开始**同场景 A/B**(见 13.22)。
+
+#### 13.21.1 归因复核: 代理不是必要条件(已证伪), 根因仍未定
+
+**原结论(13.17~13.19, 已撤回)**: 端口 39993 上游静默丢弃 -> 代理未启动 ->
+主线程阻塞 -> 卡在 logo_scene -> "代理是进入大厅的必要条件"。
+
+**证伪证据(同一进程, 无代理)**:
+
+```
+12:27  游戏启动 (pid 5006)
+       此时: AWCloud 判定 deny, 未运行; 127.0.0.1:7890 监听数 = 0
+
+13:5x  Player.log 自行出现:
+       [blank_loader]OnLoadScene event
+       [scene_hall]OnLoadScene event
+       Loaded Objects now: 495657      <- 对象数从 29092 一路涨到 49.5 万
+       CPU 193%, GPU 96%
+
+13:55  屏幕截图:
+       大厅 3D 画面(角色/庭院), 左侧聊天区有其他玩家发言:
+       "双排有没有我男挑"  "[就这体质]来1111"   <- 与服务器有活跃会话
+```
+
+**结论**: 服务器主链路**不需要代理**(这条已证伪)。
+
+**但根因未定**: 当时"屏幕自动熄灭 + 没有人进入登录流程"是**用户事后给出的说明**, 不是受控实验结论 ——
+本会话**没有做区分实验**, 因此"熄屏导致自动前进停摆"只能记为**观察(n=2, 三变量混淆)**, 不能写成机制。
+
+> **保留的部分**: "CPU delta = 0 说明在等外部资源"这个判据依然有效(13.18 的方法论)。
+> **撤回的部分**: "代理是进入大厅的必要条件"。
+> 端口 39993 从本机不通仍是网络事实, 但**与能否进大厅无关**。
+> 代理守卫是用户自己的安全边界, **依然不应绕过**。
+
+#### 13.21.2 rea (morluto/rea) 接入: 为什么必须装 Ghidra
+
+Craft Anything 能分析**配置与文档**, 但要回答"引擎二进制里到底有没有这个旋钮",
+需要真正的逆向工具。`rea` 是 GitHub 上的 `morluto/rea`(npm 包名 `rea-agents`, bin 名 `rea`)。
+
+**后端选择的实测结论**(`rea doctor` / `rea providers`):
+
+```
+rea 自带 8 个 provider:
+  ghidra  hopper  ida  kuna  native-macos
+  rea-artifact-graph  rea-dotnet-static  sqlite
+
+在 Linux 上能提供 字符串检索 / 交叉引用 / 反编译 的只有 Ghidra:
+  - Hopper   : macOS 独占
+  - IDA      : 需外部商业许可与 MCP 注册
+  - Kuna     : 需 REA_KUNA_COMMAND 指向外部可执行文件
+  -> 结论: Ghidra 是唯一路径 (纯用户态安装, 不需要 root)
+```
+
+**两条被实测证伪的"看起来可行"的路**——这本身就是有价值的结论:
+
+```
+(1) IL2CPP 托管元数据 -> 走不通
+    rea inspect-il2cpp-metadata <global-metadata.dat>
+    -> unsupported_target / unrecognized-magic
+       "the file does not start with the IL2CPP global-metadata magic 0xFAB11BAF;
+        encrypted or non-metadata inputs are not decoded"
+    头部实测: dbec ca57 cc3f 3e72 ...  (Unity 应为 af1bb1fa 小端)
+    两份元数据(il2cpp_data / il2cpp_data_super)都是加密的
+
+(2) 纯字节检索 -> 也需要 provider
+    rea search-bytes <UnityPlayer.dll> "67 63 2d 6d ..."
+    -> provider_unavailable (Provider selection failed local readiness checks)
+```
+
+**由此得到的一条关键转向**:
+
+> `boot.config` 是**原生 Unity 引擎**读的, **不是 IL2CPP 托管层**读的。
+> 托管元数据加密 => 走 `UnityPlayer.dll`(**未加密**, 19 MB) 这条路。
+> 这样"31 个键里到底几个被读"就**不再只能靠日志打印来猜**, 而是可以检索引擎二进制。
+
+工具链: `scripts/setup-rea.sh`(用户态装 JDK21 + Ghidra 12.2, 校验官方 sha256)
++ `scripts/rea-scan.sh`(三层检索: IL2CPP 元数据 / 原生引擎 / 游戏侧)。
+
+#### 13.21.3 大厅场景帧率基线 (scene_hall)
+
+**测量条件(必须跟着数字一起引用)**:
+
+- 场景: `scene_hall`(大厅 3D, 有角色、其他玩家聊天可见)
+- 读数来源: DXVK HUD(引擎提交帧率), 12 次采样, 由 AI 代理直接读拼图
+- 采样期间桌面上叠着一个窗口(AI 代理的 IDE), 所有实验臂条件一致
+- GPU: 47~53% / 43~52 W / 2565 MHz / 显存 3249 MiB
+
+```
+采样(2026-12-09 13:57:02 ~ 13:57:31):
+  76.0  64.1  107.8  112.1  110.1  112.0
+  107.5  113.1  112.5  113.2  111.4  110.7
+
+  前 2 次(76.0 / 64.1)处于资源加载期, 不代表稳态
+  稳态(后 10 次): 107.5 ~ 113.2, 平均 111.0, 中位 111.7
+  全部 12 次平均: 104.2
+```
+
+**两个新事实**:
+
+1. **GPU 只有 ~50% 占用、~51 W** -> 大厅是 **CPU 瓶颈**, 不是显卡瓶颈。
+   降画质对帧率无用, 这与 13.x 的"画质全 0 仍 8.2 GB"结论一致。
+2. 大厅实测 **~111 FPS**, 而仓库早期引用的 **272 FPS**(场景表里的大厅行)**不能直接引用** ——
+   那是在资源加载期取的, 采样时机不同。可比结论以本节为准。
+
+> **场景标注纪律**(仓库的老教训, 这里再强调一次):
+> `logo_scene` / `scene_hall` / 对局(battle) 三段的帧率**不可互相相减**。
+> 43.7 FPS 那张截图是**植被近景**, 不是大厅也不是对局 UI ——
+> 它与 127.8 FPS 的跨场景相减**只作参考**, 可信版本见 13.22 的同场景 A/B。
+### 13.22 深层拆解: 用 rea + 进程内存取证引擎旋钮与内存构成
+
+> 2026-12-09 夜里的主线产出。目标不是再找几个配置键, 而是回答两个问题:
+> (1) 引擎/游戏里到底有哪些内存相关的旋钮? 哪些**外部能改**、哪些不能?
+> (2) 8 GB 匿名内存到底由什么构成? 为什么工作集会在 20 分钟里涨 6 GB?
+> 证据: `docs/evidence/rea/`(键表与旋钮清单) + `docs/evidence/memcurve.json`(98 个采样点)。
+
+#### 13.22.1 工具链(踩坑全记录)
+
+| 坑 | 现象 | 解法 |
+|---|---|---|
+| Ghidra 版本 | rea 要求 Ghidra **12.2+** | 装 12.2 |
+| **JDK 版本** | Ghidra 12.2 要求 **JDK 25+**, 用 JDK 21 报 `unsupported_version` | 装 Temurin 25 |
+| GitHub 下载 | **HTTP/2 连接卡死**(0 字节、无响应头) | 加 `--http1.1` |
+| 代理环境变量 | 指向 `127.0.0.1:7890`, 代理没跑时非 GitHub 源全部失败 | 下载时 `--noproxy *` |
+| rea 参数 | `rea search` **不支持** `--evidence_output`(只有 inspect 类支持) | 改用 `--format json` 重定向 |
+| rea provider | Linux 上能做字符串检索的**只有 Ghidra**(hopper=macOS, ida/kuna=需外部许可) | 装 Ghidra |
+
+#### 13.22.2 静态路线**被证伪**(可复核)
+
+```
+UnityPlayer.dll 段表:
+  .text .rdata .data .pdata .tls .rodata  <- objdump 看到的 Size 全是 0
+  另有 .vmp0 / .vmp1  ->  **VMProtect 加固**
+
+磁盘上搜字符串:
+  gc-max-time-slice / customized-thread-max / enableMemAlloc ... 全 0(ASCII 与 UTF-16 都是)
+  连 -batchmode / -nographics / logFile 都搜不到   <- 不是没有这些键, 是整个字符串表被加密
+  GameAssembly.dll: 20.6 万条可读字符串, 但 31 个键一个都没有
+
+rea + Ghidra: search 返回空(normalized_result: [])
+  rea 自己的限制原话: an empty search does not establish that text is absent
+```
+
+**结论(重要)**: **静态字符串路线对本游戏彻底无效** —— 不是没有旋钮, 而是**看不到**。
+任何"把 boot.config 的键都试一遍"的建议, 在这个游戏上都无法用静态分析预先筛掉无效项。
+
+#### 13.22.3 换路线: 直接问运行中的进程
+
+`/proc/<pid>/mem` 可读的前提是该进程是自己的后代(`ptrace_scope=1`),
+所以**用 `scripts/steam-restart.sh` 从本 shell 启动游戏**就满足条件。
+扫 8.2 GB 进程内存, 命中 181 处键名 —— 全部 31 个 boot.config 键都在。
+
+#### 13.22.4 Unity 引擎原生命令行键表(64 字节一格, 共 10 个)
+
+```
+0x3b3ef8  gfx-enable-gfx-jobs
+0x3b3f38  gfx-enable-native-gfx-jobs
+0x3b3f78  wait-for-native-debugger
+0x3b3fb8  hdr-display-enabled
+0x3b3ff8  gc-max-time-slice
+0x3b4038  customized-thread-max
+0x3b4078  enableconcurrentio
+0x3b40b8  compresscachesize
+0x3b40f8  enableFastPhysxInteractionOptim
+0x3b4138  NeedPresentThread
+```
+
+> **顺带纠正一个误解**: 这个 Unity 版本**没有** `job-worker-count` 键,
+> Job Worker 数量走的是 `customized-thread-max` + `IntelCPU.cfg` 的 CPU 表(见 AGENTS §6)。
+
+#### 13.22.5 键 -> 内部属性 交叉: 31 个键里只有 **10 个**映射得上
+
+| boot.config 键 | Unity 内部属性 | 含义 |
+|---|---|---|
+| enablerenderingcommandbuffertempalloc | EnableRenderingCommandBufferTempAlloc | 渲染命令缓冲临时分配 |
+| enableskipdisabledparticlesystemmodules | EnableSkipDisabledParticleSystemModules | 跳过禁用粒子模块 |
+| enableAsyncDeleteParsedForm | EnableAsyncDeleteParsedForm | 异步删除解析产物 |
+| enableAsyncSDFFont | EnableAsyncSDFFont | SDF 字体异步 |
+| EnableAsyncRTSO | EnableAsyncRTSO | 异步运行时状态对象 |
+| enablePersistentManagerOptimize | EnablePersistentManagerOptimize | 持久化管理器 |
+| enableconcurrentio | EnableConcurrentIO | 并发 IO |
+| enableFastPhysxInteractionOptim | EnableFastPhysxInteractionOptim | PhysX 交互优化 |
+| hdr-display-enabled | hdr | HDR 显示 |
+| shaderDebugInfoMemoryThreshold | shader | 着色器调试信息内存阈值 |
+
+其余 21 个要么在上面的引擎键表里, 要么由**游戏自己的 C#** 解析。
+内存里还额外发现两个 **boot.config 里没有**的键: `play-enabled=1` 与 `debug`。
+
+#### 13.22.6 408 个内存/渲染相关内部属性 —— 大部分**外部改不了**
+
+这是本节最关键的一步: 引擎内部有一大批**隐藏开关**(公开 Unity API 里看不到), 但
+**它们大多没有对应的 boot.config 键** -> 外部改不了 -> 只能改游戏代码路径或二进制。
+也就是说, **把大游戏修成小游戏的真正战场在这里**, 而不是配置文件。
+
+| 内部属性 | 作用 | 外部可达 |
+|---|---|---|
+| EnableMeshAnimCompressionOpt | 网格/动画压缩(直接砍内存) | 否 |
+| IncrementableGCDuringPhysx | 增量 GC | 否 |
+| EnableUnloadUnusedAssetsMT | 多线程卸载未用资源 | 否 |
+| TextureStreamingJobJobEnable / TextureStreamingFrequencyValue / enableTextureStreamingFrequency | 纹理流式(砍显存+内存) | 否 |
+| EnableTextureStreamingUpdateRenderersJob / FixedNotTex2DInStreaming | 纹理流式配套 | 否 |
+| asyncUploadTimeSlice / asyncUploadBufferSize / asyncUploadPersistentBuffer | 纹理上传队列(吃内存大户) | 否 |
+| compressionEnabled (Caching) | 缓存压缩 | 否 |
+| newFileCacheSize / LXCacheSize / CurrentCacheFileCount / CurrentCacheHitRatio | 缓存容量 | 否 |
+| ThreadPoolSize / JobWorkerMaximumCount / AssetsGCThreadNum / AsyncReadActiveThreadCount / AvifDecoderMaxThreadCount | 线程池/GC 线程数 | 部分 |
+| clothAdditionalSolverFrequencyScale / clothMultithreadedToggle / additionalSolverWorkerThreadsRemain / EnableGeometryJobClothUpload | **布料/约束求解(蠕虫同类)** | 否 |
+| ParticleNameFilterCount / aliveParticleCount / deformParticlesChunkSize / customForceParticleScales | 粒子规模 | 否 |
+| RenderNodeQueueCleanupJobThreshold / MessagePoolSizeGrowthFactor / MaxPremappedBufferSize | 队列/池/预映射 | 否 |
+
+完整 408 条见 `docs/evidence/rea/unity-memory-knobs.md`。
+
+#### 13.22.7 运行时资产驻留: 装了 94 GB, 实际只载入 12.23 GB
+
+```
+磁盘上(StreamingAssets): 94 GB   -- 18878 个无扩展名文件 = 86.3 GB(Unity 资源包)
+                             21 个 .pck = 5.4 GB;  389 个 .mp4 = 4.0 GB
+
+进程当前打开(2026-12-09, scene_huoluo): 34 个文件, 磁盘合计 12.23 GB
+  common_scenetga_2_res   1442 MB   场景
+  common_character_res    1441 MB   角色
+  common_res2             1406 MB
+  common_effect_res       1233 MB   **特效**(用户原话: 敌方特效包最影响帧率)
+  common_item_res         1174 MB   道具
+  common_item2_res         988 MB
+  common_item4_res         746 MB
+  哈希命名 bundle          752 / 594 / 242 MB ...
+  音频 pck 8 个            2156 MB   (SoundAmb 481 / SoundActor1 417 / MusicInGame 346 ...)
+```
+
+**推论**: 内容被打进**几个单体巨型 common 包**里。
+- 删掉**没进内存**的包(94 GB 的大部分)不影响运行, 只省磁盘;
+- 真正吃内存的 common_* 包**没法拆**, 改它们等于改游戏内容(需要备份+可还原+画面差异对照)。
+
+#### 13.22.8 内存构成实测: 分散, 不是一个大 GC 堆
+
+`scripts/memcurve.py` 采样 98 个点(15:50~16:06, 覆盖 scene_huoluo -> scene_hall -> scene_jkl):
+
+```
+时刻        场景            RSS_MB  匿名_MB  swap_MB  对象数    GC次  VMA数  top3%
+15:50:19   scene_huoluo    5081.7  4793.1    3097    305528   20    989   13.9
+15:53:57   scene_huoluo    4332.1  4072.7    4670    337361   23    990   15.6
+15:56:22   scene_huoluo    4656.5  4425.9    4435    361752   24   1016   15.5
+16:00:00   scene_huoluo    5483.0  5237.8    4136    361752   24   1060   15.4
+16:02:26   scene_huoluo    6863.2  6603.1    2901    361752   24   1156   11.8
+16:03:39   scene_huoluo    8303.5  7891.6    1534    341514   25   1187   10.5
+16:04:52   scene_huoluo    8513.5  8090.1    1245    341514   25   1299   10.3
+16:06:05   scene_jkl       6459.6  6173.2    2656     69730   38   1410   13.0
+
+RSS    5082 -> 峰值 8602 -> 6172 MB
+swap   峰值 4742 MB, 之后回落
+VMA数 989 -> 1410 (碎片持续增长);  top3 匿名占比始终只有 10~16%
+```
+
+**三个可直接用的结论**:
+
+1. **匿名内存是分散的**: 1000+ 个匿名 VMA, 最大的 3 个只占 10~16%。
+   -> 不存在一个巨大的 GC 堆, **限制堆上限 / 调 GC 堆这类旋钮救不了 8 GB**。
+2. **内存压力来自内容波峰**: RSS 在 4.2 GB 与 8.6 GB 之间来回荡, 每次波峰把 swap 推到 4.7 GB, 然后回落。
+   -> 这就是**顿挫的机制**: 载入一个大批内容 -> 撑爆 16 GB -> 换页 -> 卡 -> 释放。
+   -> zram(lz4) 之所以有效, 是因为它把换页从**磁盘随机读**变成**内存解压**, 代价是 CPU 与 zram 空间。
+3. **场景切换会释放对象但留下碎片**: 对象数 361752 -> 69730(切场景), VMA 数却涨到 1410。
+
+#### 13.22.9 这一节改变了什么结论
+
+| 原结论 | 修正后 |
+|---|---|
+| "boot.config 里还有 28 个键没试, 可能藏着内存开关" | **静态不可见**(VMProtect), 只能动态逐键验证; 且 408 个真正的内存旋钮**大多没有对应的键** |
+| "8.2 GB 是 Unity 对象, 外部动不了" | 仍然成立, 但**多了一条证据**: 内存是**分散**在 1000+ 个 VMA 上, 不是单一大堆 |
+| "内存不够就是内存不够" | 更准确: **是内容波峰撑爆 16 GB**, 峰值 RSS 8.6 GB + swap 4.7 GB |
+| "低配无解" | **希望在这里**: 波峰是可以削的(减少单次载入量 / 分批载入 / 关掉某个子系统), 而 zram 只是把代价推迟 |
+
+> **下一步(需要进对局才测得出)**: 在**蓬莱岛 30 人混战**下测同一套指标,
+> 看波峰峰值是多少、swap 到多少、顿挫分布如何。
+> 这需要人工点一次"开始游戏"(见 AGENTS §3d)。
+---
+
 ## 内存削减: craft-anything 的完整成果与最终边界
 
 这一节把 13.11~13.17 的结论合成一份可执行的最终答案。
@@ -1384,6 +1694,7 @@ GPU 显存 2716 MB (独立, 不占系统内存)
 
 **断电 + 30 人混战的帧时间分布** —— 需要用户手动进对局。
 
-补充: 排查中发现游戏卡在 logo 4 分钟, 根因是**网络**(见 13.17),
-不是内存。需先开代理(127.0.0.1:7890)游戏才能进大厅。
+补充: 排查中曾发现游戏卡在 logo。**「需要代理」这一条已被证伪**(代理未运行时同一进程自己进了大厅),
+但「卡住的根因是网络」**归因未定** —— 现有三条竞争解释(等网络 / 等 UI 输入 / 熄屏导致自动前进停摆),
+见 13.21.1。可用但**未受控验证**的操作结论: **保持屏幕不熄灭时, 游戏约 7 分钟自行进大厅**(n=2, 混淆未排除)。
 
