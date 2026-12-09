@@ -930,3 +930,66 @@ GC Total:     最小 535ms / 中位 535ms / 最大 535ms
 > 内存大头是运行时对象, 它的量级不由配置决定。
 > 之前的"每秒卡一次"则已通过 zram(lz4) + 降内存压力解决(换页风暴归零)。
 
+### 13.16 boot.config 31 个键的"是否真被读取"判定
+
+> `boot.config` 有 31 个键, 但**不是每个都被游戏读取**。
+> 改一个不生效的键 = 盲改 + 无法验证。这张表把判定方法固化了。
+
+#### 判定方法
+
+**日志是否打印该键的名字或值**。Unity 启动时会打印它实际读到的引擎参数,
+所以日志里有 = 游戏在读 = 改了有效。
+
+#### 实测结果: 31 个键里只有 3 个被证实读取
+
+| 键 | 日志证据 | 可否安全调 |
+|---|---|---|
+| `customized-thread-max=8` | 打印 `customized-thread-max is 8` | **是** |
+| `compresscachesize=10485760` | 打印 `Set the CompressCacheSize: 10485760` | **是** |
+| `FileCacherPrefetch=1` | 打印 `Set the FileCacherPrefetch: 1` | **是** |
+| 其余 28 个 | **日志无此键** | **盲改, 无法验证** |
+
+包括 MiniMax 建议的:
+- `gc-max-time-slice` —— 日志不打印(且 13.15 已证增量 GC 未生效)
+- `disableDefragmentation` —— 日志不打印
+- `enableMemAlloc` —— 日志不打印
+
+#### 另一个维度: 哪些是 Unity 官方键, 哪些是网易自研
+
+```
+Unity 官方键(有公开文档):
+  gfx-enable-gfx-jobs, gfx-enable-native-gfx-jobs, wait-for-native-debugger,
+  vr-enabled, hdr-display-enabled, gc-max-time-slice
+
+网易自研引擎扩展(无公开文档):
+  compresscachesize, enableFastPhysxInteractionOptim, XeSS_EnableDx11,
+  enableMemAlloc, disableDefragmentation, enableAsyncDeleteParsedForm,
+  enableSRPBatcherInfoCache, enablePersistentManagerOptimize
+```
+
+> **自研键的语义只能靠猜**, 没有文档可查。
+> 所以判断"是否值得改"的唯一依据就是**日志是否打印**。
+
+#### 结论: 剩下值得试的只有 2 个键
+
+| 键 | 预期 | 风险 |
+|---|---|---|
+| `compresscachesize` 10485760(10MB) 下调 | 小(它本来就只 10MB) | 低 |
+| `FileCacherPrefetch=1 -> 0` | 几十 MB(预取缓冲) | 可能加载变慢 |
+
+**但两者收益都是几十 MB 级**, 对 8GB 的内存缺口无实质帮助。
+
+#### 最终结论(与 13.12/13.15 一致)
+
+```
+可脚本化的内存削减手段, 实测下来全部用尽:
+  画质 12 项     -> 已全 0, 内存仍 8.2GB
+  Job Worker     -> 3->6 提升的是帧率, 不是内存
+  降分辨率       -> 只省 17~27 MB
+  删语音         -> 游戏不读
+  performance.json -> 游戏不读
+  boot.config    -> 31 个键里只有 3 个被证实读取, 且收益仅几十 MB
+```
+
+**96.6% 的匿名内存是 Unity 运行时对象, 由关卡/角色/资源决定, 外部配置动不了。**
+
