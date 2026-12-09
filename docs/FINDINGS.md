@@ -659,3 +659,150 @@ plasmashell 630MB + kwin 355MB + AWCloud 214MB + steamwebhelper)。**
 > 这解释了为什么"把画质全压到 0 只换来 2GB" ——
 > 游戏的内存大头是**音频与运行时**, 与画质档位无关。
 
+### 13.12 游戏内存的真正构成(解剖进程, 终于回答"大头在哪")
+
+> 用户批评: **"别跳过大头, 老是去啃边角料"** —— 这条批评是对的。
+> 之前我在**游戏没跑**的情况下猜内存构成(先猜音频 pck、再猜桌面端),
+> 都是边角料。这一节是**解剖真实进程**得到的答案。
+
+#### 方法: `/proc/PID/smaps_rollup` + `smaps`
+
+这是唯一能回答"8.8 GB 装了什么"的方法 —— 按**映射类型**拆开真实物理占用。
+
+#### 实测结果(游戏运行 1 分钟, 大厅加载完)
+
+```
+  时间      RSS      匿名      文件      共享     显存
+  00:12:42   7449 MB   7139 MB    234 MB     47 MB   2362 MB
+  00:13:54   8259 MB   7967 MB    214 MB     47 MB   2684 MB
+```
+
+| 组成 | 大小 | 占比 | 是什么 |
+|---|---|---|---|
+| **匿名内存** | **8152 MB** | **96.6%** | Unity 运行时对象(纹理/网格/材质/动画/预制体) |
+| 文件映射 | 219 MB | 2.5% | mmap 的库与资源文件 |
+| 共享内存 | 47 MB | 0.5% | memfd/SYSV |
+| **RSS 总计** | **8433 MB** | | |
+| GPU 显存 | 2716 MB | — | **独立**, 不算在 RSS 里 |
+
+**补充**: `/dev/nvidia*` 映射 221 段, RSS 合计仅 **210 MB**
+-> 显存**没有**映射进系统内存, 不存在"显存与内存重复占用"的浪费。
+
+#### 这直接推翻了之前的三个猜测
+
+| 之前的猜测 | 实测 | 判定 |
+|---|---|---|
+| 音频 pck 文件占内存 | 文件映射总共 **219 MB** | **错** |
+| 桌面端占大头 | 那是游戏外的, 跟游戏主体无关 | **错(且跑题)** |
+| 分辨率/渲染目标 | 才 38 MB | **错** |
+
+**96.6% 是匿名堆内存**, 对应 Unity 日志里的 **42 万个存活对象**:
+
+```
+Loaded Objects now: 25075     (启动)
+Loaded Objects now: 158961    (大厅)
+Loaded Objects now: 323711
+Loaded Objects now: 423926    (对局中)
+```
+
+而游戏自己在不停卸载资产, 说明它也在跟内存搏斗:
+
+```
+Unloading 35263 unused Assets
+Unloading 7810 unused Assets
+Unloading 5428 unused Assets
+```
+
+`MarkObjects: 580 ms` = 主线程扫这 42 万个对象 -> 就是 GC 冻结的来源。
+
+#### 结论: 脚本已经压到极限
+
+**画质 12 项已经全 0, Unity 仍要 8.2 GB 匿名内存。**
+这说明这 8.2 GB 是**游戏底噪**, 与画质档位无关:
+
+- 减少匿名内存 = 减少 Unity 运行时对象数
+- 而对象数由**关卡/角色/资源本身**决定, 不是画质档位能控制的
+- 唯一有效的杠杆只剩**降低模型/纹理质量**(已经是 0)与**减少同屏人数**(游戏机制, 改不了)
+
+> **诚实结论**: 在**不改游戏二进制**的前提下, 脚本能做的内存削减已经做完了。
+> 剩下的差距要靠: 加内存 / 关桌面端后台(2.3 GB, 但那是游戏外的) / 接受换页。
+
+#### 教训
+
+> **不要在没有进程可测时猜内存构成。**
+> "文件很大"不等于"占内存"(音频 pck 5.3 GB 但文件映射只有 219 MB);
+> "桌面端占 2.3 GB" 是事实, 但它**不属于游戏**, 拿它当游戏的内存优化方案是跑题。
+> 正确顺序永远是: **先拿到进程 -> 解剖 smaps -> 再谈削减**。
+
+### 13.13 boot.config: 此前完全漏掉的引擎级内存配置
+
+> 这是用 craft-anything + MiniMax 系统搜索时发现的。
+> **之前所有内存分析都漏了这个文件** —— 它是 Unity 引擎级配置, 明文可改,
+> 且直接影响 GC / 内存分配 / 线程, 优先级高于画质档位。
+
+#### 位置与性质
+
+```
+<游戏目录>/NarakaBladepoint_Data/boot.config
+```
+
+- 明文 `key=value`, 无校验和, 游戏不覆盖
+- **游戏确实在读它** —— 日志会打印对应值:
+  ```
+  日志: Set the CompressCacheSize: 10485760   <-> boot.config: compresscachesize=10485760
+  日志: customized-thread-max is 8            <-> boot.config: customized-thread-max=8
+  日志: Set the numJobWorkerThreads:6         <-- 受 customized-thread-max=8 上限约束
+  ```
+
+#### 完整 31 项与内存/GC 相关的部分
+
+```
+ 6  gc-max-time-slice=3                      # 增量 GC 每帧最多占用毫秒
+ 7  customized-thread-max=8                  # Job Worker 上限(IntelCPU.cfg 受它约束)
+ 9  compresscachesize=10485760               # 压缩缓存 10 MB
+10  enablerenderingcommandbuffertempalloc=1  # 渲染命令缓冲临时分配
+21  enableMemAlloc=1                         # 自定义内存分配器
+24  enableSRPBatcherInfoCache=1              # SRP Batcher 信息缓存
+25  disableDefragmentation=1                 # 禁用碎片整理(!)
+26  shaderDebugInfoMemoryThreshold=15374     # 着色器调试信息内存阈值
+30  FileCacherPrefetch=1                     # 文件缓存预取
+```
+
+#### 值得注意的三项
+
+**(1) `disableDefragmentation=1`**
+
+游戏**主动禁用了内存碎片整理**。碎片会让匿名内存的实际占用高于有效数据,
+而碎片整理被关掉意味着**这个膨胀不会自己回收**。
+
+**(2) `gc-max-time-slice=3`**
+
+Unity 的增量 GC 每帧最多花 3ms。实测 `MarkObjects` 单次要 114~580ms,
+3ms 的时间片意味着**一次 GC 要跨很多帧才能完成**,
+期间对象不断累积 -> 内存峰值更高。调大它可让 GC 更早完成。
+
+**(3) `customized-thread-max=8`**
+
+这是 `IntelCPU.cfg` 的**上限**。我们把 Job Worker 设成 6 是安全的;
+若想设更高(例如 8), 这个值不用改; 想超过 8 就必须同时改这里。
+
+#### 与 performance.json 的对比(为什么这个才是对的)
+
+| 文件 | 游戏是否读 | 能否影响内存 | 结论 |
+|---|---|---|---|
+| `performance.json` | **否**(atime 停在安装时) | — | 改了无效 |
+| `boot.config` | **是**(日志打印其值) | GC/分配器/线程 | **有效配置点** |
+| `QualitySettingsData.txt` | 是 | 画质(已全 0) | 已压到极限 |
+| `IntelCPU.cfg` | 是 | Job Worker 数 | 已用 |
+
+> **教训**: 判断一个配置文件是否生效, 要看**日志是否打印它的值** / **atime 是否更新**,
+> 不能凭文件名猜。`performance.json` 名字最像"性能配置", 却是唯一完全没被读的。
+
+#### 备份与回滚
+
+```bash
+# 备份
+cp -p boot.config ~/naraka-tuning-backups/boot.config.$(date +%Y%m%d-%H%M%S)
+# 回滚: 覆盖回去即可, 游戏不校验
+```
+
