@@ -142,37 +142,52 @@ def log_facts():
             "scene": sc[-1] if sc else None}
 
 
-def wait_battle(timeout=900):
+SCENES = ("scene_hall", "scene_jkl", "scene_huoluo")
+
+
+def wait_battle(timeout=900, scenes=SCENES):
+    """等进入一个有内容的场景(大厅/战斗)。
+
+    之前只等 jkl/huoluo, 房间一结束就白等 15 分钟; 大厅永远在, 所以放宽。
+    实际落在哪个场景会记进结果, 跨臂比较时只比同场景的。
+    """
     t0 = time.time()
     while time.time() - t0 < timeout:
         try:
             t = open(LOG, encoding="utf-8", errors="replace").read()
-            if re.search(r"scene=scene_(jkl|huoluo)", t):
-                return time.time()
+            for sc in scenes:
+                if "scene=" + sc in t:
+                    return time.time(), sc
         except Exception:
             pass
         time.sleep(5)
-    return None
+    return None, None
 
 
 def run_arm(kv, note, settle=150, samples=8):
-    key, val = kv.split("=", 1)
     print("\n=== 臂: %s   (%s) ===" % (kv, note), flush=True)
     d = read_boot()
-    d[key] = val
-    write_boot(d)
-    print("[arm] 已写入 %s=%s" % (key, val), flush=True)
+    if kv == "__baseline__":
+        print("[arm] 基线臂: 不改任何键(用于测噪声底噪)", flush=True)
+    else:
+        key, val = kv.split("=", 1)
+        d[key] = val
+        write_boot(d)
+        print("[arm] 已写入 %s=%s" % (key, val), flush=True)
     sh("bash %s restart" % os.path.join(REPO, "scripts/steam-restart.sh"), timeout=300)
-    t0 = wait_battle()
+    t0, sc = wait_battle()
     if not t0:
-        print("[arm] 没进战斗场景, 跳过", flush=True)
-        return {"key": kv, "note": note, "error": "no_battle_scene"}
+        print("[arm] 没进有内容的场景, 跳过", flush=True)
+        return {"key": kv, "note": note, "error": "no_scene"}
     print("[arm] 战斗场景就绪, 等 %ds 时间窗" % settle, flush=True)
     time.sleep(settle)
     rec = {"key": kv, "note": note, "t": time.strftime("%H:%M:%S")}
     rec.update(mem_of())
     rec.update(gpu_of())
     rec.update(log_facts())
+    rec["valid"] = bool(rec.get("scene") in SCENES and (rec.get("objects") or 0) > 50000)
+    rec["waited_scene"] = sc
+    rec["total_workset_mb"] = round((rec.get("rss_mb") or 0) + (rec.get("swap_mb") or 0), 1)
     print("[arm] 显存 %s MiB, RSS %s MB, 匿名 %s MB, swap %s MB, 对象 %s, GC %s 次(最大 %s ms)" % (
         rec.get("vram_mib"), rec.get("rss_mb"), rec.get("anon_mb"), rec.get("swap_mb"),
         rec.get("objects"), rec.get("gc_count"), rec.get("gc_max_ms")), flush=True)
