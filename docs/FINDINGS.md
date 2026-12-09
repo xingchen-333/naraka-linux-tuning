@@ -1635,6 +1635,80 @@ VMA数 989 -> 1410 (碎片持续增长);  top3 匿名占比始终只有 10~16%
 > **下一步(需要进对局才测得出)**: 在**蓬莱岛 30 人混战**下测同一套指标,
 > 看波峰峰值是多少、swap 到多少、顿挫分布如何。
 > 这需要人工点一次"开始游戏"(见 AGENTS §3d)。
+### 13.23 对局内基线(CLANS_WAR) + 画质上限的来源线索
+
+> 2026-12-09 16:11~16:15 实测。**不是** 30 人混战, 是 `ROOM_TYPE_CLANS_WAR`(帮派战)房间。
+
+#### 13.23.1 场景与人数
+
+```
+日志: scene_jkl  roomType=ROOM_TYPE_CLANS_WAR
+      时间线: scene_huoluo -> scene_hall -> scene_jkl(同一局里自己切场景)
+画面: 左下队伍面板 3 名队友(等级 10/11/12) + 玩家 = 4 人小队
+      小地图可见敌方编号 4/6/7/8/9/11 等 -> 房间规模约 10~12 人
+      顶部目标标记: 西 北 中(红) 南 东
+证据: docs/evidence/inmatch-clanswar-clean.png(干净全屏),
+      docs/evidence/inmatch-clanswar-2026-12-09.png,
+      docs/evidence/inmatch-hud-montage.png / -2.png
+```
+
+> **人数判定依据**(补上仓库一直缺的那一环): 靠**小地图 + 队伍面板**数标记,
+> 而不是引用"用户说 30 人"。本次是 **10~12 人**, **不构成 30 人压力线的验证**。
+
+#### 13.23.2 帧率(20 次 HUD 采样, DXVK HUD 直读)
+
+```
+批次1: 135.4 155.4 145.5 130.5 142.4 129.7 134.9 134.5 148.1 142.7  94.0 142.5
+批次2: 150.3 173.7 146.6 134.5 146.7 153.0 144.8 160.4
+另一张干净全屏帧: 164.7
+
+平均 142.3 | 中位 143.8 | 最低 94.0 | 最高 173.7 | n=20
+```
+
+**同时段配套数据**(证明瓶颈在 CPU 不在显卡):
+
+```
+GPU      38~64% 利用率, 2598 MiB 显存, 42~60 W   <- 远没吃满
+内存     RSS 5.01 GB, 匿名 4.75 GB, swap 4.45 GB
+GC       40 次; Total 中位 259 ms / 最大 872 ms; MarkObjects 中位 200 ms / 最大 743 ms
+对象数   末 180518 (峰值 361752)
+```
+
+**顿挫的量化**: 单次 GC 冻结最长 **872 ms** —— 这就是"卡一下"的来源,
+比任何画质项都大一个量级。**GC 停顿才是顿挫的主因, 不是帧率不够**。
+
+#### 13.23.3 一个新线索: HUD 上的「NVIDIA 显卡上限」
+
+对局画面左上角有一行 `NVIDIA 显卡上限: 3`(稍后变成 2)。
+结合 `StreamingAssets/performance.json` 的真实结构(见 13.23.4), 它几乎可以肯定是指
+**画质档位上限**, 而这个上限来自**按 GPU 型号查表得到的分数**。
+
+#### 13.23.4 performance.json 到底是什么(修正仓库旧结论)
+
+仓库旧结论: "改 performance.json 的 score 无效(游戏根本不读, atime 停在安装时间)"。
+
+**实测结构**(3046 条):
+
+```
+[ { "gpu_name": ["NVIDIA GeForce RTX 2080 Ti", "GeForce RTX 2080 Ti", ... 20 个写法],
+    "gpu_name_simhash": [ ... ],
+    "score": 14431 }, ... ]
+
+score 分布: min 0 / 中位 822 / 均值 3121 / max 42572
+本机 GPU: "GeForce RTX 4050 Laptop GPU" -> idx 2679, score 14431  <- 被当成高端卡
+核显参考: "Intel Iris Plus Graphics" 1808 / "Intel UHD Graphics 630" 1235 / "Intel UHD Graphics 605" 369
+```
+
+**两个修正**:
+
+1. **atime 这个判据本身有洞**: `boot.config` / `IntelCPU.cfg` 被 read() 读, atime 会更新;
+   但 **mmap 读取不更新 atime**。所以"atime 没变"**不能证明没被读** ——
+   仓库当年用 atime 判"QualitySettingsData.txt / performance.json 没被读"是**方法上的漏洞**。
+2. **当年改的 score 大概率不是本机 GPU 那一项**(3046 条里改错一条等于没改)。
+
+**实验(进行中)**: 把本机 GPU 的 score 从 **14431 改成 1808**(Intel Iris Plus 核显档),
+让游戏按核显对待, 再看 HUD 的「显卡上限」与内存/帧率是否变化。
+原文件已备份为 `performance.json.naraka-ctl-bak`。
 ---
 
 ## 内存削减: craft-anything 的完整成果与最终边界
