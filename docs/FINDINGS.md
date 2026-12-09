@@ -1285,7 +1285,8 @@ Unity 的 `Player.log` 在每次游戏启动时**被截断重写**, 不是追加
 
 | 数字 | 当时的证据来源 |
 |---|---|
-| 43.7 / 127.8 / 111.0 FPS | DXVK HUD 截图 + OCR/读图(截图未入库) |
+| 43.7 FPS | **截图已入库**: `docs/evidence/fps-43.7-before.png` |
+| 127.8 / 111.0 FPS | DXVK HUD 12/10 次采样, **截图未入库** |
 | GC 24 次 / 中位 293ms / 最大 829ms | `Player.log` 的 `Total:` 行 |
 | MarkObjects 531ms | `Player.log` 的 `MarkObjects:` 行 |
 | 存活对象 42 万 | `Player.log` 的 `Loaded Objects now:` 行 |
@@ -1293,6 +1294,27 @@ Unity 的 `Player.log` 在每次游戏启动时**被截断重写**, 不是追加
 
 > **这些不是"没验证过", 而是"验证过但证据已灭失"。**
 > 想重新验证需要: 开代理 -> 进对局 -> 重新采样。
+
+#### 补充: 43.7 FPS 的截图其实找到了
+
+我曾写"截图未入库", 但工作区里一直留着原图:
+
+```
+docs/evidence/fps-43.7-before.png           1920x1080 原图
+docs/evidence/fps-43.7-before-hud-crop.png  HUD 区域放大
+```
+
+截图里的关键信息:
+
+```
+FPS: 43.7
+GPU: NVIDIA GeForce RTX 4050 Laptop GPU
+驱动: 620.85.02
+画面: 植被场景(不是大厅 UI)
+```
+
+> **画面是植被场景而非大厅 UI** —— 这佐证了 43.7 是**对局内**读数,
+> 不是大厅数字。但**同屏玩家数仍无法从截图判断**。
 
 #### 给后续贡献者的建议
 
