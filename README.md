@@ -133,7 +133,7 @@ Windows: 双击 `windows\apply-preset.cmd`, 或
 |---|---|---|
 | **启动闪退** | flatpak 沙箱内没有 NVIDIA 的 Vulkan ICD, 游戏被逼上 Intel 核显 -> `d3d11: graphics device removed` | 装与内核驱动**同版本**的 `org.freedesktop.Platform.GL.nvidia-*` 扩展 |
 | **30人混战掉到 40 帧** | 游戏自带 `IntelCPU.cfg` 没有本机 CPU 型号 -> Unity 只开 3 个 Job Worker -> 渲染线程饿死 + GC 冻结变长 | **补上本机 CPU 型号**, Job Worker 3 -> 6, 实测 **43.7 -> 127.8 FPS** |
-| **"来回读包"/顿挫** | 内存不足 -> 页被换出又换回 -> Unity 每次 GC 冻结 0.15~1.5 秒 | 降档 + zram(zstd) + `scripts/scenes.py gc` 盯预算 |
+| **"来回读包"/顿挫** | 内存不足 -> 页被换出又换回 -> Unity 每次 GC 冻结 0.15~1.5 秒 | 降档 + zram(lz4) + `scripts/scenes.py gc` 盯预算 |
 | **输入延迟** | 限速器让每帧晚半帧呈现(+5ms); CPU 降频; 混合显卡跨卡中转 | 延迟优先就不限帧 + CPU 满速 + 独显直连(建议项) |
 | **Steam 界面长加载** | 客户端启动时搬 3.7GB 着色器缓存; 商店走直连 | 关 `EnableShaderBackgroundProcessing` + 用代理 |
 
