@@ -1,6 +1,22 @@
 [
   {
-    "key": "__baseline__",
-    "error": "cannot access local variable 'key' where it is not associated with a value"
+    "key": "intelworkers=8",
+    "note": "手动指定",
+    "t": "17:56:16",
+    "rss_mb": 4552.2,
+    "anon_mb": 4323.2,
+    "swap_mb": 3439.2,
+    "util_pct": 63.0,
+    "vram_mib": 2625.0,
+    "power_w": 56.14,
+    "objects": 436563,
+    "gc_count": 9,
+    "gc_median_ms": 480.9,
+    "gc_max_ms": 721.4,
+    "scene": "scene_hall",
+    "valid": true,
+    "waited_scene": "scene_hall",
+    "total_workset_mb": 7991.4,
+    "montage": "docs/evidence/keyab-intelworkers=8.png"
   }
 ]

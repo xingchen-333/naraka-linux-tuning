@@ -178,6 +178,7 @@ def set_intel_workers(n):
 
 
 def run_arm(kv, note, settle=150, samples=8):
+    key = kv
     print("\n=== 臂: %s   (%s) ===" % (kv, note), flush=True)
     d = read_boot()
     if kv == "__baseline__":
@@ -258,6 +259,13 @@ def main():
         except Exception as e:
             print("[arm] 出错: %s" % e, flush=True)
             results.append({"key": kv, "error": str(e)})
+            try:
+                shutil.copy2(BOOT + ".key-ab-orig", BOOT)
+                if os.path.exists(INTEL + ".key-ab-orig"):
+                    shutil.copy2(INTEL + ".key-ab-orig", INTEL)
+                print("[arm] 异常后已恢复配置", flush=True)
+            except Exception:
+                pass
         with open(os.path.join(a.out, "key-ab.json"), "w") as f:
             json.dump(results, f, ensure_ascii=False, indent=2)
     restore("end")
