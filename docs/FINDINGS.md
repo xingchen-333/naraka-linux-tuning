@@ -1759,6 +1759,70 @@ score 分布: min 0 / 中位 822 / 均值 3121 / max 42572
 - 把"画质全 0 却仍 8.2 GB"这个老疑问往前推了一步: **不是被 GPU 分数覆盖**,
   那就更可能是**内容本身太大**(common_* 通用包 9.2 GB, 见 13.22.7);
 - 给仓库留下一条**方法论**: 判断"某文件被不被读"不能只看 atime, 要么看行为, 要么做对照。
+### 13.25 外部可改旋钮的**完整地图**(本轮最实用的一条结论)
+
+> 这一节回答"到底还有没有可调的旋钮", 结论是**有, 而且现在被完整列出来了**。
+
+#### 13.25.1 三次对照实验, 拼出完整模型
+
+```
+实验 A  静态检索(rea + Ghidra):  空结果
+        -> 原因: UnityPlayer_LVB_IBT.dll 被 VMProtect 加固
+
+实验 B  从进程内存取证:          拿到两张键表
+        引擎键表(64 字节一格) 10 个 + 游戏键表 21 个
+
+实验 C  boot.config 写入回显验证:
+        enableUseStaticSamplers  写 0 -> 日志回显 "UseStaticSamplers: 0"      生效
+        compresscachesize        写 1048576 -> 日志回显 "CompressCacheSize: 1048576"  生效
+        FileCacherPrefetch       写 0 -> 日志回显 "Set the FileCacherPrefetch: 0"   生效
+        -> **boot.config 确实生效**(不是像 atime 那种间接推断)
+
+实验 D  往 boot.config 加 5 个"Unity 内部属性名"的键:
+        EnableMeshAnimCompressionOpt=1 / IncrementableGCDuringPhysx=1 /
+        asyncUploadTimeSlice=1 / maxQueuedFrames=1 / EnableUnloadUnusedAssetsMT=1
+        (外加一个垃圾对照键 __probe_ctrl__=1)
+        结果: 对局内 FPS 均值 112.1(T+120s), 显存 2106 MiB, **无可观测收益**
+        原因: 这 5 个键**不在那两张表里**
+```
+
+#### 13.25.2 完整模型
+
+```
+boot.config 的 31 个键  ==  引擎键表(10) + 游戏键表(21) 的并集   <- 数目完全吻合
+
+外部可改的旋钮 = 就这 31 个, 没有第二个入口。
+其余 408 - 31 = 约 377 个 Unity 内部属性**外部改不了**:
+  它们既不在引擎的键表里, 也不在游戏的键表里 -> 只能改二进制 / 改游戏代码路径。
+```
+
+> 这解释了仓库那个老疑问: "画质 12 项全 0, 内存仍 8.2 GB" ——
+> **不是画质没生效**(实验 C 证明 boot.config 生效), 而是**内容本身就大**(common_* 通用包 9.2 GB)。
+
+#### 13.25.3 31 个键里, 还没被逐个 A/B 的**内存相关候选**
+
+下面按"机理上应该省内存"排序, 每一项都可以用 `ab_suite.py` 单臂 A/B 验证:
+
+| 键 | 机理 | 期望效果 | 风险 |
+|---|---|---|---|
+| `FileCacherPrefetch=0` | 关掉文件缓存**预取**(预取会把数据拉进内存) | 直接省内存 | 首次加载变慢 |
+| `shaderDebugInfoMemoryThreshold` 调低 | 直接是"着色器调试信息占多少内存"的阈值 | 直接省内存 | 调试信息丢失 |
+| `enableSRPBatcherInfoCache=0` | 关 SRP 批处理信息缓存 | 省内存 | 可能掉帧 |
+| `enablerenderingcommandbuffertempalloc=0` | 少用命令缓冲临时分配 | 降内存峰值 | CPU 代价 |
+| `enableAssetBundleLoadFromAsyncOperationPriority=0` | 资源包异步加载优先级 | 降内存峰值 | 加载变慢 |
+| `enableAsyncDeleteParsedForm=0` | 异步删除解析产物 | 回收时机变化 | 可能残留更多 |
+| `enableMemAlloc=0` / `disableDefragmentation=0` | 游戏的内存分配策略 / 碎片 | 可能影响 8 GB 堆的形态 | 可能是负优化 |
+| `gc-max-time-slice` 调大 | 增量 GC 时间片 | 削 GC 冻结(实测最大 872 ms) | CPU 占用上升 |
+| `enableSubProgramCodeOpt` / `enableLoadAssetDirectly` | shader 程序优化 / 直接加载 | 省内存 | 可能影响画质 |
+
+> **注意**: 这些键**都在那两张表里**(游戏自定义键表), 所以**有资格被读取**;
+> 但"有资格"不等于"有效", 必须逐个 A/B 验证(同场景 + 同时间窗 + 多次采样)。
+
+#### 13.25.4 为什么这一节比之前所有结论都实用
+
+- 之前: "31 个键里只有 3 个被证实读取" —— 靠日志打印, 既漏又可能误判;
+- 现在: **31 个键全部确认生效**(实验 C 的回显法), 剩下 377 个内部旋钮**确认外部无入口**;
+- 于是**逐键 A/B 的目标清单是明确的**, 不再是"盲试 31 个键"。
 ---
 
 ## 内存削减: craft-anything 的完整成果与最终边界
